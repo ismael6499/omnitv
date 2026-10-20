@@ -170,6 +170,30 @@ public class AiSummaryOverlay {
     private int mHoldingKeyCode = -1;
     private int mHoldTickCount = 0;
     private Runnable mHoldRunnable;
+    private boolean isOkKeyDown = false;
+    private boolean isHoldOkVoiceActive = false;
+    private View okClickCandidate = null;
+    private final Runnable mHoldOkVoiceRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isOkKeyDown || !isShowing || overlayView == null) return;
+            isHoldOkVoiceActive = true;
+            Context ctx = overlayView.getContext();
+            if (ctx != null) {
+                startVoiceInput(ctx);
+            }
+        }
+    };
+
+    public static boolean isVoiceAssistKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_VOICE_ASSIST
+                || keyCode == 231
+                || keyCode == KeyEvent.KEYCODE_ASSIST
+                || keyCode == 219
+                || keyCode == KeyEvent.KEYCODE_SEARCH
+                || keyCode == 84
+                || keyCode == 170;
+    }
 
     public static synchronized AiSummaryOverlay getInstance() {
         if (instance == null) {
@@ -236,6 +260,10 @@ public class AiSummaryOverlay {
         if (!isShowing || overlayView == null || windowManager == null) return;
         stopHoldRepeat();
         mainHandler.removeCallbacks(videoPollRunnable);
+        mainHandler.removeCallbacks(mHoldOkVoiceRunnable);
+        isOkKeyDown = false;
+        isHoldOkVoiceActive = false;
+        okClickCandidate = null;
         stopVoiceInput();
         if (speechRecognizer != null) {
             try {
@@ -654,21 +682,7 @@ public class AiSummaryOverlay {
     private void setupKeyListeners() {
         if (overlayView == null) return;
         overlayView.setFocusableInTouchMode(true);
-        overlayView.setOnKeyListener((v, keyCode, event) -> {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (keyCode == KeyEvent.KEYCODE_BACK) {
-                    handleBackPress(overlayView != null ? overlayView.getContext() : ButtonMappingService.instance);
-                    return true;
-                } else if (keyCode == KeyEvent.KEYCODE_VOICE_ASSIST || keyCode == KeyEvent.KEYCODE_SEARCH) {
-                    Context ctx = overlayView != null ? overlayView.getContext() : ButtonMappingService.instance;
-                    if (ctx != null) {
-                        toggleVoiceInput(ctx);
-                        return true;
-                    }
-                }
-            }
-            return onKeyEvent(event);
-        });
+        overlayView.setOnKeyListener((v, keyCode, event) -> onKeyEvent(event));
     }
 
     private void startHoldRepeat(final int keyCode) {
@@ -731,28 +745,114 @@ public class AiSummaryOverlay {
         int keyCode = event.getKeyCode();
         int action = event.getAction();
 
-        if (keyCode == KeyEvent.KEYCODE_VOICE_ASSIST || keyCode == 231 || keyCode == KeyEvent.KEYCODE_ASSIST || keyCode == 219 || keyCode == KeyEvent.KEYCODE_SEARCH || keyCode == 84) {
-            if (action == KeyEvent.ACTION_DOWN) {
-                toggleVoiceInput(overlayView.getContext());
+        if (isVoiceAssistKey(keyCode)) {
+            SharedPreferences prefs = overlayView.getContext().getSharedPreferences("overlay_prefs", Context.MODE_PRIVATE);
+            int triggerMode = prefs.getInt(AiSummaryEngine.KEY_AI_VOICE_TRIGGER_MODE, AiSummaryEngine.VOICE_TRIGGER_BOTH);
+            boolean micEnabled = (triggerMode == AiSummaryEngine.VOICE_TRIGGER_BOTH || triggerMode == AiSummaryEngine.VOICE_TRIGGER_MIC_ONLY);
+
+            if (!micEnabled) {
+                return true;
+            }
+
+            int interactionMode = prefs.getInt(AiSummaryEngine.KEY_AI_VOICE_INTERACTION_MODE, AiSummaryEngine.VOICE_MODE_TOGGLE);
+            Context ctx = overlayView.getContext();
+
+            if (interactionMode == AiSummaryEngine.VOICE_MODE_PUSH_TO_TALK) {
+                if (action == KeyEvent.ACTION_DOWN) {
+                    if (event.getRepeatCount() == 0) {
+                        startVoiceInput(ctx);
+                    }
+                } else if (action == KeyEvent.ACTION_UP) {
+                    stopVoiceInput();
+                }
+            } else {
+                if (action == KeyEvent.ACTION_DOWN) {
+                    if (event.getRepeatCount() == 0) {
+                        toggleVoiceInput(ctx);
+                    }
+                }
             }
             return true;
         }
 
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (action == KeyEvent.ACTION_DOWN) {
+                mainHandler.removeCallbacks(mHoldOkVoiceRunnable);
+                isOkKeyDown = false;
+                isHoldOkVoiceActive = false;
+                okClickCandidate = null;
                 handleBackPress(overlayView != null ? overlayView.getContext() : ButtonMappingService.instance);
             }
             return true;
         }
 
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (isListening) {
+                if (action == KeyEvent.ACTION_DOWN) {
+                    stopVoiceInput();
+                }
+                return true;
+            }
+
+            if (isSubtitlesDialogOpen()) {
+                if (action == KeyEvent.ACTION_DOWN) {
+                    View focused = overlayView.findFocus();
+                    if (focused != null && focused.isClickable()) {
+                        focused.performClick();
+                        return true;
+                    }
+                }
+                return true;
+            }
+
+            SharedPreferences prefs = overlayView.getContext().getSharedPreferences("overlay_prefs", Context.MODE_PRIVATE);
+            int triggerMode = prefs.getInt(AiSummaryEngine.KEY_AI_VOICE_TRIGGER_MODE, AiSummaryEngine.VOICE_TRIGGER_BOTH);
+            boolean holdOkEnabled = (triggerMode == AiSummaryEngine.VOICE_TRIGGER_BOTH || triggerMode == AiSummaryEngine.VOICE_TRIGGER_HOLD_OK_ONLY);
+
+            if (!holdOkEnabled) {
+                if (action == KeyEvent.ACTION_DOWN) {
+                    View focused = overlayView.findFocus();
+                    if (focused != null && focused.isClickable()) {
+                        focused.performClick();
+                        return true;
+                    }
+                }
+                return true;
+            }
+
             if (action == KeyEvent.ACTION_DOWN) {
-                View focused = overlayView.findFocus();
-                if (focused != null && focused.isClickable()) {
-                    focused.performClick();
+                if (event.getRepeatCount() == 0) {
+                    isOkKeyDown = true;
+                    isHoldOkVoiceActive = false;
+                    okClickCandidate = overlayView.findFocus();
+                    int holdDurationMs = prefs.getInt(AiSummaryEngine.KEY_AI_VOICE_HOLD_DURATION_MS, AiSummaryEngine.DEFAULT_VOICE_HOLD_DURATION_MS);
+                    mainHandler.removeCallbacks(mHoldOkVoiceRunnable);
+                    mainHandler.postDelayed(mHoldOkVoiceRunnable, holdDurationMs);
+                }
+                return true;
+            } else if (action == KeyEvent.ACTION_UP) {
+                mainHandler.removeCallbacks(mHoldOkVoiceRunnable);
+                if (isHoldOkVoiceActive) {
+                    isHoldOkVoiceActive = false;
+                    isOkKeyDown = false;
+                    okClickCandidate = null;
+                    int interactionMode = prefs.getInt(AiSummaryEngine.KEY_AI_VOICE_INTERACTION_MODE, AiSummaryEngine.VOICE_MODE_TOGGLE);
+                    if (interactionMode == AiSummaryEngine.VOICE_MODE_PUSH_TO_TALK) {
+                        stopVoiceInput();
+                    }
+                    return true;
+                }
+                if (isOkKeyDown) {
+                    isOkKeyDown = false;
+                    View target = (okClickCandidate != null && okClickCandidate.isAttachedToWindow()) ? okClickCandidate : overlayView.findFocus();
+                    okClickCandidate = null;
+                    if (target != null && target.isClickable()) {
+                        target.performClick();
+                    }
                     return true;
                 }
             }
+            return true;
         }
 
         // Hold repeat for UP/DOWN keys
@@ -767,6 +867,11 @@ public class AiSummaryOverlay {
         }
 
         if (action == KeyEvent.ACTION_DOWN) {
+            if (isOkKeyDown && keyCode != KeyEvent.KEYCODE_DPAD_CENTER && keyCode != KeyEvent.KEYCODE_ENTER && keyCode != KeyEvent.KEYCODE_BUTTON_A) {
+                mainHandler.removeCallbacks(mHoldOkVoiceRunnable);
+                isOkKeyDown = false;
+                okClickCandidate = null;
+            }
             View current = overlayView.findFocus();
 
             if (isSubtitlesDialogOpen()) {
@@ -2794,7 +2899,7 @@ public class AiSummaryOverlay {
         return filtered;
     }
 
-    private void toggleVoiceInput(Context context) {
+    public void toggleVoiceInput(Context context) {
         if (isListening) {
             stopVoiceInput();
         } else {
@@ -2802,7 +2907,7 @@ public class AiSummaryOverlay {
         }
     }
 
-    private void stopVoiceInput() {
+    public void stopVoiceInput() {
         if (!isListening) return;
         isListening = false;
         if (speechRecognizer != null) {
@@ -2811,10 +2916,11 @@ public class AiSummaryOverlay {
             } catch (Exception ignored) {}
         }
         updateMicButtonState(false);
-        removeListeningCard();
+        boolean isEn = "en".equalsIgnoreCase(uiLanguage);
+        updateListeningCardText(isEn ? "⏳ Processing query..." : "⏳ Procesando pregunta...");
     }
 
-    private void startVoiceInput(Context context) {
+    public void startVoiceInput(Context context) {
         if (isListening) return;
 
         if (context.checkCallingOrSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -2841,13 +2947,15 @@ public class AiSummaryOverlay {
                 @Override
                 public void onReadyForSpeech(Bundle params) {
                     Log.d(TAG, "SpeechRecognizer onReadyForSpeech");
-                    updateListeningCardText("🎙️ Escuchando... Habla ahora al micrófono");
+                    boolean isEn = "en".equalsIgnoreCase(uiLanguage);
+                    updateListeningCardText(isEn ? "🎙️ Listening... Speak now into the mic" : "🎙️ Escuchando... Habla ahora al micrófono");
                 }
 
                 @Override
                 public void onBeginningOfSpeech() {
                     Log.d(TAG, "SpeechRecognizer onBeginningOfSpeech");
-                    updateListeningCardText("🎙️ Detectando voz...");
+                    boolean isEn = "en".equalsIgnoreCase(uiLanguage);
+                    updateListeningCardText(isEn ? "🎙️ Detecting voice..." : "🎙️ Detectando voz...");
                 }
 
                 @Override
@@ -2859,7 +2967,8 @@ public class AiSummaryOverlay {
                 @Override
                 public void onEndOfSpeech() {
                     Log.d(TAG, "SpeechRecognizer onEndOfSpeech");
-                    updateListeningCardText("⏳ Procesando pregunta...");
+                    boolean isEn = "en".equalsIgnoreCase(uiLanguage);
+                    updateListeningCardText(isEn ? "⏳ Processing query..." : "⏳ Procesando pregunta...");
                 }
 
                 @Override
@@ -2983,7 +3092,8 @@ public class AiSummaryOverlay {
         spinner.setLayoutParams(progParams);
 
         TextView tv = new TextView(context);
-        tv.setText("🎙️ Escuchando... Habla al micrófono del control remoto");
+        boolean isEn = "en".equalsIgnoreCase(uiLanguage);
+        tv.setText(isEn ? "🎙️ Listening... Speak into the remote control mic" : "🎙️ Escuchando... Habla al micrófono del control remoto");
         tv.setTextColor(0xFF8AB4F8);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         tv.setTypeface(tv.getTypeface(), android.graphics.Typeface.BOLD);

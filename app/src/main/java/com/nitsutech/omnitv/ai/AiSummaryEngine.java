@@ -50,6 +50,21 @@ public class AiSummaryEngine {
     public static final String KEY_OPENROUTER_LAST_WORKING_MODEL = "ai_openrouter_last_working_model";
     public static final String KEY_OPENROUTER_VISION_LAST_WORKING_MODEL = "ai_openrouter_vision_last_working_model";
 
+    public static final String KEY_AI_VOICE_TRIGGER_MODE = "ai_voice_trigger_mode"; // 0: Both, 1: Mic only, 2: Hold OK only, 3: Disabled
+    public static final String KEY_AI_VOICE_HOLD_DURATION_MS = "ai_voice_hold_duration_ms"; // Default 800
+    public static final String KEY_AI_VOICE_INTERACTION_MODE = "ai_voice_interaction_mode"; // 0: Toggle, 1: Push-to-Talk
+
+    public static final int VOICE_TRIGGER_BOTH = 0;
+    public static final int VOICE_TRIGGER_MIC_ONLY = 1;
+    public static final int VOICE_TRIGGER_HOLD_OK_ONLY = 2;
+    public static final int VOICE_TRIGGER_DISABLED = 3;
+
+    public static final int DEFAULT_VOICE_HOLD_DURATION_MS = 800;
+    public static final int[] VOICE_HOLD_DURATIONS_MS = {500, 600, 700, 800, 1000, 1200, 1500};
+
+    public static final int VOICE_MODE_TOGGLE = 0;
+    public static final int VOICE_MODE_PUSH_TO_TALK = 1;
+
     /** In-memory set of models that failed temporarily (timeout, 5xx) during this session so they are not re-attempted immediately. */
     private static final Set<String> sessionFailedModels = Collections.synchronizedSet(new HashSet<>());
 

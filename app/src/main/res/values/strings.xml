@@ -268,6 +268,17 @@
     <string name="ai_launch_now">✨ Open AI Assistant Now</string>
     <string name="ai_provider">   AI Provider:  %s</string>
     <string name="ai_model">   AI Model:  %s</string>
+    <string name="ai_voice_trigger_label">   Voice Trigger:  %s</string>
+    <string name="ai_voice_trigger_both">Mic Button + Hold OK</string>
+    <string name="ai_voice_trigger_mic_only">Mic Button Only</string>
+    <string name="ai_voice_trigger_hold_ok_only">Hold OK Only</string>
+    <string name="ai_voice_trigger_disabled">Disabled (UI only)</string>
+    <string name="ai_voice_hold_duration_label">   Hold OK to Speak:  %s</string>
+    <string name="ai_voice_hold_ms">%d ms</string>
+    <string name="ai_voice_hold_sec">%.1f s</string>
+    <string name="ai_voice_mode_label">   Dictation Mode:  %s</string>
+    <string name="ai_voice_mode_toggle">Tap to Speak / Send</string>
+    <string name="ai_voice_mode_push_to_talk">Push-to-Talk (Hold)</string>
     <string name="ai_tt_pager_position">Text Translator: pager %1$s</string>
     <string name="ai_tt_pager_top">above comments</string>
     <string name="ai_tt_pager_bottom">below comments</string>

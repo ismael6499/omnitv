@@ -280,6 +280,9 @@ public class QuickMenuOverlay {
     private boolean openRouterPickerForVot;
     private TextView btnAiUiLangToggle;
     private TextView btnAiTranslatorPagerPosition;
+    private TextView btnAiVoiceTriggerMode;
+    private TextView btnAiVoiceHoldDuration;
+    private TextView btnAiVoiceInteractionMode;
     private TextView btnAiApiKeyConfig;
     private TextView btnAiOpenrouterRejectedModels;
     private TextView btnAiApiHelp;
@@ -802,6 +805,9 @@ public class QuickMenuOverlay {
         btnAiVisionModelToggle       = rootView.findViewById(R.id.btn_ai_vision_model_toggle);
         btnAiUiLangToggle            = rootView.findViewById(R.id.btn_ai_ui_lang_toggle);
         btnAiTranslatorPagerPosition = rootView.findViewById(R.id.btn_ai_translator_pager_position);
+        btnAiVoiceTriggerMode        = rootView.findViewById(R.id.btn_ai_voice_trigger_mode);
+        btnAiVoiceHoldDuration       = rootView.findViewById(R.id.btn_ai_voice_hold_duration);
+        btnAiVoiceInteractionMode    = rootView.findViewById(R.id.btn_ai_voice_interaction_mode);
         btnAiApiKeyConfig            = rootView.findViewById(R.id.btn_ai_api_key_config);
         btnAiOpenrouterRejectedModels = rootView.findViewById(R.id.btn_ai_openrouter_rejected_models);
         btnAiApiHelp                 = rootView.findViewById(R.id.btn_ai_api_help);
@@ -1558,6 +1564,18 @@ public class QuickMenuOverlay {
         }
         if (current == btnAiTranslatorPagerPosition) {
             cycleAiTranslatorPagerPosition(delta);
+            return true;
+        }
+        if (current == btnAiVoiceTriggerMode) {
+            cycleAiVoiceTriggerMode(delta);
+            return true;
+        }
+        if (current == btnAiVoiceHoldDuration) {
+            cycleAiVoiceHoldDuration(delta);
+            return true;
+        }
+        if (current == btnAiVoiceInteractionMode) {
+            cycleAiVoiceInteractionMode(delta);
             return true;
         }
         if (current == btnAiApiKeyConfig) {
@@ -3046,6 +3064,15 @@ public class QuickMenuOverlay {
                 }
             });
         }
+        if (btnAiVoiceTriggerMode != null) {
+            btnAiVoiceTriggerMode.setOnClickListener(v -> cycleAiVoiceTriggerMode(1));
+        }
+        if (btnAiVoiceHoldDuration != null) {
+            btnAiVoiceHoldDuration.setOnClickListener(v -> cycleAiVoiceHoldDuration(1));
+        }
+        if (btnAiVoiceInteractionMode != null) {
+            btnAiVoiceInteractionMode.setOnClickListener(v -> cycleAiVoiceInteractionMode(1));
+        }
         if (btnAiApiKeyConfig != null) {
             btnAiApiKeyConfig.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -3530,6 +3557,39 @@ public class QuickMenuOverlay {
         updateAiSummaryConfigPanel();
     }
 
+    private void cycleAiVoiceTriggerMode(int delta) {
+        SharedPreferences op = getOverlayPrefs();
+        int mode = op.getInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_VOICE_TRIGGER_MODE, com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_TRIGGER_BOTH);
+        int count = 4;
+        int newMode = (mode + delta + count) % count;
+        op.edit().putInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_VOICE_TRIGGER_MODE, newMode).apply();
+        updateAiSummaryConfigPanel();
+    }
+
+    private void cycleAiVoiceHoldDuration(int delta) {
+        SharedPreferences op = getOverlayPrefs();
+        int current = op.getInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_VOICE_HOLD_DURATION_MS, com.nitsutech.omnitv.ai.AiSummaryEngine.DEFAULT_VOICE_HOLD_DURATION_MS);
+        int[] durations = com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_HOLD_DURATIONS_MS;
+        int idx = 0;
+        for (int i = 0; i < durations.length; i++) {
+            if (durations[i] == current) {
+                idx = i;
+                break;
+            }
+        }
+        int newIdx = (idx + delta + durations.length) % durations.length;
+        op.edit().putInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_VOICE_HOLD_DURATION_MS, durations[newIdx]).apply();
+        updateAiSummaryConfigPanel();
+    }
+
+    private void cycleAiVoiceInteractionMode(int delta) {
+        SharedPreferences op = getOverlayPrefs();
+        int mode = op.getInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_VOICE_INTERACTION_MODE, com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_MODE_TOGGLE);
+        int newMode = (mode == com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_MODE_TOGGLE) ? com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_MODE_PUSH_TO_TALK : com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_MODE_TOGGLE;
+        op.edit().putInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_VOICE_INTERACTION_MODE, newMode).apply();
+        updateAiSummaryConfigPanel();
+    }
+
     private void cycleAiTranslatorPagerPosition(int delta) {
         SharedPreferences op = getOverlayPrefs();
         boolean currentlyAtTop = op.getBoolean(
@@ -3579,6 +3639,43 @@ public class QuickMenuOverlay {
             String lang = op.getString("ai_ui_language", I18n.getLanguage(context));
             String langLabel = "es".equalsIgnoreCase(lang) ? "Español" : "English";
             btnAiUiLangToggle.setText("   UI Language:  " + langLabel + "  (◄ / ►)");
+        }
+
+        if (btnAiVoiceTriggerMode != null) {
+            int mode = op.getInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_VOICE_TRIGGER_MODE, com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_TRIGGER_BOTH);
+            String modeLabel;
+            switch (mode) {
+                case com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_TRIGGER_MIC_ONLY:
+                    modeLabel = I18n.get(context, R.string.ai_voice_trigger_mic_only);
+                    break;
+                case com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_TRIGGER_HOLD_OK_ONLY:
+                    modeLabel = I18n.get(context, R.string.ai_voice_trigger_hold_ok_only);
+                    break;
+                case com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_TRIGGER_DISABLED:
+                    modeLabel = I18n.get(context, R.string.ai_voice_trigger_disabled);
+                    break;
+                case com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_TRIGGER_BOTH:
+                default:
+                    modeLabel = I18n.get(context, R.string.ai_voice_trigger_both);
+                    break;
+            }
+            btnAiVoiceTriggerMode.setText(I18n.get(context, R.string.ai_voice_trigger_label, modeLabel) + "  (◄ / ►)");
+        }
+
+        if (btnAiVoiceHoldDuration != null) {
+            int ms = op.getInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_VOICE_HOLD_DURATION_MS, com.nitsutech.omnitv.ai.AiSummaryEngine.DEFAULT_VOICE_HOLD_DURATION_MS);
+            String timeStr = (ms >= 1000 && ms % 1000 == 0)
+                    ? String.format(java.util.Locale.US, "%.1f s", ms / 1000.0)
+                    : (ms + " ms");
+            btnAiVoiceHoldDuration.setText(I18n.get(context, R.string.ai_voice_hold_duration_label, timeStr) + "  (◄ / ►)");
+        }
+
+        if (btnAiVoiceInteractionMode != null) {
+            int mode = op.getInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_VOICE_INTERACTION_MODE, com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_MODE_TOGGLE);
+            String modeLabel = (mode == com.nitsutech.omnitv.ai.AiSummaryEngine.VOICE_MODE_PUSH_TO_TALK)
+                    ? I18n.get(context, R.string.ai_voice_mode_push_to_talk)
+                    : I18n.get(context, R.string.ai_voice_mode_toggle);
+            btnAiVoiceInteractionMode.setText(I18n.get(context, R.string.ai_voice_mode_label, modeLabel) + "  (◄ / ►)");
         }
 
         if (btnAiTranslatorPagerPosition != null) {
