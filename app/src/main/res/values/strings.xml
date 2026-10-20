@@ -673,4 +673,14 @@
     <string name="ai_openrouter_rejected_empty">✓ No discarded models</string>
     <string name="ai_openrouter_model_restored">✓ Model restored: %1$s</string>
     <string name="ai_openrouter_all_restored">✓ All discarded models have been restored</string>
+    <string name="ai_pill_subtitles">💬 Subtitles</string>
+    <string name="ai_subtitles_badge">💬 Sub: --</string>
+    <string name="ai_subtitles_header">💬 Video Subtitles</string>
+    <string name="ai_subtitles_info">Select caption track for summary and queries:</string>
+    <string name="ai_subtitles_loading">⏳ Searching available subtitle tracks...</string>
+    <string name="ai_subtitles_none">⚠️ No subtitles found for this video.</string>
+    <string name="ai_subtitles_retry">🔄 Retry Search</string>
+    <string name="ai_subtitles_changed">💬 Subtitles switched to %1$s (%2$d words)</string>
+    <string name="ai_subtitles_original_badge">[Original Audio]</string>
+    <string name="ai_subtitles_auto_badge">[Auto]</string>
 </resources>

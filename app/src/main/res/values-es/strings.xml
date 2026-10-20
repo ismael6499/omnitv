@@ -673,4 +673,14 @@
     <string name="ai_openrouter_rejected_empty">✓ No hay modelos descartados</string>
     <string name="ai_openrouter_model_restored">✓ Modelo restaurado: %1$s</string>
     <string name="ai_openrouter_all_restored">✓ Se restauraron todos los modelos descartados</string>
+    <string name="ai_pill_subtitles">💬 Subtítulos</string>
+    <string name="ai_subtitles_badge">💬 Sub: --</string>
+    <string name="ai_subtitles_header">💬 Subtítulos del Video</string>
+    <string name="ai_subtitles_info">Selecciona la pista para el resumen y consultas:</string>
+    <string name="ai_subtitles_loading">⏳ Buscando pistas de subtítulos...</string>
+    <string name="ai_subtitles_none">⚠️ No se encontraron subtítulos para este video.</string>
+    <string name="ai_subtitles_retry">🔄 Reintentar búsqueda</string>
+    <string name="ai_subtitles_changed">💬 Subtítulos cambiados a %1$s (%2$d palabras)</string>
+    <string name="ai_subtitles_original_badge">[Audio Original]</string>
+    <string name="ai_subtitles_auto_badge">[Auto]</string>
 </resources>

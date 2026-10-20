@@ -114,6 +114,7 @@ public class TextTranslatorOverlay {
     private int mainReturnPage = 0;
     private int preserveScrollY = -1;
     private boolean suppressCenter = false;
+    private boolean hasJustChangedCommentsPage = false;
 
     private final Handler longClickHandler = new Handler(Looper.getMainLooper());
     private boolean isLongClickTriggered = false;
@@ -234,6 +235,7 @@ public class TextTranslatorOverlay {
     public void dismiss() {
         loadGeneration++;
         stopHoldRepeat();
+        hasJustChangedCommentsPage = false;
         longClickHandler.removeCallbacks(longClickRunnable);
         isLongClickTriggered = false;
         if (!isShowing || overlayView == null) return;
@@ -410,6 +412,7 @@ public class TextTranslatorOverlay {
     private void loadCurrentSource() {
         final int gen = ++loadGeneration;
         isShowingReplies = false;
+        hasJustChangedCommentsPage = false;
         currentCommentsPage = 0;
         nextContinuationToken = null;
         isLoadingMore = false;
@@ -779,6 +782,7 @@ public class TextTranslatorOverlay {
     private void showCommentsPage(int page, View restoreFocus) {
         if (page < 0 || page * COMMENTS_PAGE_SIZE >= mainItems.size()) return;
         currentCommentsPage = page;
+        hasJustChangedCommentsPage = true;
         textStatus.setText(String.format(I18n.get(context, R.string.tt_comments_count), mainItems.size()));
         preserveScrollY = -1;
         renderCurrentCommentsPage(-1);
@@ -1097,6 +1101,7 @@ public class TextTranslatorOverlay {
 
     private void openReplyThread(final YouTubeCommentItem parentItem) {
         if (parentItem.replyContinuationToken == null && parentItem.replies.isEmpty()) return;
+        hasJustChangedCommentsPage = false;
         if (!isShowingReplies) {
             mainReturnIndex = getFocusedMainItemIndex();
             mainReturnPage = currentCommentsPage;
@@ -1155,6 +1160,7 @@ public class TextTranslatorOverlay {
 
     private void showMainItems() {
         isShowingReplies = false;
+        hasJustChangedCommentsPage = false;
         currentCommentsPage = mainReturnPage;
         textStatus.setText(String.format(I18n.get(context, currentSource == SRC_COMMENTS ? R.string.tt_comments_count : R.string.tt_items_count), mainItems.size()));
         preserveScrollY = mainReturnScrollY;
@@ -1550,12 +1556,25 @@ public class TextTranslatorOverlay {
                     View target = findClosestByCenterX(getActionPills(), current);
                     if (target != null) target.requestFocus();
                 } else if (containerItems != null) {
-                    for (int i = containerItems.getChildCount() - 1; i >= 0; i--) {
-                        View last = containerItems.getChildAt(i);
-                        if (last.isFocusable()) {
-                            last.requestFocus();
-                            centerViewInScrollView(last);
-                            break;
+                    if (hasJustChangedCommentsPage) {
+                        hasJustChangedCommentsPage = false;
+                        View first = findFirstFocusable(containerItems);
+                        if (first != null) {
+                            first.requestFocus();
+                            if (scrollList != null) {
+                                scrollList.post(() -> {
+                                    if (scrollList != null) scrollList.smoothScrollTo(0, 0);
+                                });
+                            }
+                        }
+                    } else {
+                        for (int i = containerItems.getChildCount() - 1; i >= 0; i--) {
+                            View last = containerItems.getChildAt(i);
+                            if (last.isFocusable()) {
+                                last.requestFocus();
+                                centerViewInScrollView(last);
+                                break;
+                            }
                         }
                     }
                 }
@@ -1566,6 +1585,7 @@ public class TextTranslatorOverlay {
         // 1. Current is in list of items/comments
         boolean inList = isViewInside(current, containerItems);
         if (inList) {
+            hasJustChangedCommentsPage = false;
             View card = findDirectCardChild(current);
             switch (keyCode) {
                 case KeyEvent.KEYCODE_DPAD_LEFT: {
