@@ -83,7 +83,7 @@ public class AiSummaryOverlay {
     private TextView btnPillConclusions;
     private TextView btnPillMoments;
     private TextView btnPillSubtitles;
-    private TextView btnAiSubtitles;
+    private View dialogSubtitlesOverlay;
     private LinearLayout panelAiSubtitles;
     private TextView txtSubtitlesHeader;
     private TextView txtSubtitlesInfo;
@@ -272,10 +272,8 @@ public class AiSummaryOverlay {
             stopVoiceInput();
             return;
         }
-        if (panelAiSubtitles != null && panelAiSubtitles.getVisibility() == View.VISIBLE) {
-            panelAiSubtitles.setVisibility(View.GONE);
-            if (btnPillSubtitles != null) btnPillSubtitles.requestFocus();
-            else if (btnPillSummary != null) btnPillSummary.requestFocus();
+        if (isSubtitlesDialogOpen()) {
+            closeSubtitlesDialog();
             return;
         }
         if (panelAiVisionOptions != null && panelAiVisionOptions.getVisibility() == View.VISIBLE) {
@@ -382,12 +380,16 @@ public class AiSummaryOverlay {
             btnPillSubtitles.setOnClickListener(v -> toggleSubtitlesPanel(context));
         }
 
-        btnAiSubtitles = overlayView.findViewById(R.id.btn_ai_subtitles);
-        if (btnAiSubtitles != null) {
-            btnAiSubtitles.setOnClickListener(v -> toggleSubtitlesPanel(context));
+        dialogSubtitlesOverlay = overlayView.findViewById(R.id.dialog_subtitles_overlay);
+        if (dialogSubtitlesOverlay != null) {
+            dialogSubtitlesOverlay.setVisibility(View.GONE);
+            dialogSubtitlesOverlay.setOnClickListener(v -> closeSubtitlesDialog());
         }
 
         panelAiSubtitles = overlayView.findViewById(R.id.panel_ai_subtitles);
+        if (panelAiSubtitles != null) {
+            panelAiSubtitles.setOnClickListener(v -> {});
+        }
         txtSubtitlesHeader = overlayView.findViewById(R.id.txt_subtitles_header);
         txtSubtitlesInfo = overlayView.findViewById(R.id.txt_subtitles_info);
         containerSubtitleTracks = overlayView.findViewById(R.id.container_subtitle_tracks);
@@ -395,11 +397,7 @@ public class AiSummaryOverlay {
         txtSubtitlesLoadingMsg = overlayView.findViewById(R.id.txt_subtitles_loading_msg);
         btnSubtitlesClose = overlayView.findViewById(R.id.btn_subtitles_close);
         if (btnSubtitlesClose != null) {
-            btnSubtitlesClose.setOnClickListener(v -> {
-                if (panelAiSubtitles != null) panelAiSubtitles.setVisibility(View.GONE);
-                if (btnPillSubtitles != null) btnPillSubtitles.requestFocus();
-                else if (btnPillSummary != null) btnPillSummary.requestFocus();
-            });
+            btnSubtitlesClose.setOnClickListener(v -> closeSubtitlesDialog());
         }
         layoutSubtitlesEmpty = overlayView.findViewById(R.id.layout_subtitles_empty);
         txtNoSubtitles = overlayView.findViewById(R.id.txt_no_subtitles);
@@ -669,7 +667,7 @@ public class AiSummaryOverlay {
                     }
                 }
             }
-            return false;
+            return onKeyEvent(event);
         });
     }
 
@@ -770,6 +768,51 @@ public class AiSummaryOverlay {
 
         if (action == KeyEvent.ACTION_DOWN) {
             View current = overlayView.findFocus();
+
+            if (isSubtitlesDialogOpen()) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (current == btnSubtitlesClose) {
+                        View first = findFirstFocusable(containerSubtitleTracks);
+                        if (first != null) {
+                            first.requestFocus();
+                            return true;
+                        } else if (btnRetrySubtitles != null && layoutSubtitlesEmpty != null && layoutSubtitlesEmpty.getVisibility() == View.VISIBLE) {
+                            btnRetrySubtitles.requestFocus();
+                            return true;
+                        }
+                    } else if (current != null && isViewInside(current, containerSubtitleTracks)) {
+                        View next = current.focusSearch(View.FOCUS_DOWN);
+                        if (next != null && next != current && isViewInside(next, containerSubtitleTracks)) {
+                            next.requestFocus();
+                            return true;
+                        }
+                        return true;
+                    }
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (current != null && isViewInside(current, containerSubtitleTracks)) {
+                        View prev = current.focusSearch(View.FOCUS_UP);
+                        if (prev != null && prev != current && isViewInside(prev, containerSubtitleTracks)) {
+                            prev.requestFocus();
+                            return true;
+                        }
+                        if (btnSubtitlesClose != null) {
+                            btnSubtitlesClose.requestFocus();
+                            return true;
+                        }
+                        return true;
+                    } else {
+                        if (btnSubtitlesClose != null) {
+                            btnSubtitlesClose.requestFocus();
+                            return true;
+                        }
+                        return true;
+                    }
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    return true;
+                }
+                return true;
+            }
+
             View headerBar = overlayView.findViewById(R.id.container_ai_header_bar);
             View actionPills = overlayView.findViewById(R.id.container_action_pills);
 
@@ -982,9 +1025,7 @@ public class AiSummaryOverlay {
                         }
                     } else if (isViewInside(current, actionPills)) {
                         View target = null;
-                        if (panelAiSubtitles != null && panelAiSubtitles.getVisibility() == View.VISIBLE) {
-                            target = findFirstFocusable(panelAiSubtitles);
-                        } else if (panelAiVisionOptions != null && panelAiVisionOptions.getVisibility() == View.VISIBLE) {
+                        if (panelAiVisionOptions != null && panelAiVisionOptions.getVisibility() == View.VISIBLE) {
                             target = findFirstFocusable(panelAiVisionOptions);
                         }
                         if (target == null && containerAiChips != null) {
@@ -1016,15 +1057,7 @@ public class AiSummaryOverlay {
                 }
             } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 if (current != null) {
-                    if (panelAiSubtitles != null && isViewInside(current, panelAiSubtitles)) {
-                        if (btnPillSubtitles != null) {
-                            btnPillSubtitles.requestFocus();
-                            return true;
-                        } else if (btnPillSummary != null) {
-                            btnPillSummary.requestFocus();
-                            return true;
-                        }
-                    } else if (panelAiVisionOptions != null && isViewInside(current, panelAiVisionOptions)) {
+                    if (panelAiVisionOptions != null && isViewInside(current, panelAiVisionOptions)) {
                         if (btnPillVisionScan != null) {
                             btnPillVisionScan.requestFocus();
                             return true;
@@ -1248,7 +1281,7 @@ public class AiSummaryOverlay {
         }
 
         if (btnAiReset != null) {
-            btnAiReset.setText(isEn ? "🔄 New chat" : "🔄 Nuevo chat");
+            btnAiReset.setText(isEn ? "🔄 New" : "🔄 Nuevo");
         }
         if (btnAiMic != null) {
             btnAiMic.setText(isListening
@@ -2991,47 +3024,69 @@ public class AiSummaryOverlay {
         scrollContent.smoothScrollTo(0, Math.max(0, targetY));
     }
 
+    public boolean isSubtitlesDialogOpen() {
+        return dialogSubtitlesOverlay != null && dialogSubtitlesOverlay.getVisibility() == View.VISIBLE;
+    }
+
     private void toggleSubtitlesPanel(Context context) {
-        if (panelAiSubtitles == null) return;
-        boolean isVis = panelAiSubtitles.getVisibility() == View.VISIBLE;
-        if (isVis) {
-            panelAiSubtitles.setVisibility(View.GONE);
-            if (btnPillSummary != null) btnPillSummary.requestFocus();
+        if (isSubtitlesDialogOpen()) {
+            closeSubtitlesDialog();
         } else {
-            if (panelAiVisionOptions != null) panelAiVisionOptions.setVisibility(View.GONE);
-            panelAiSubtitles.setVisibility(View.VISIBLE);
-            if (availableSubtitleTracks != null && !availableSubtitleTracks.isEmpty()) {
-                renderSubtitleTracks(context);
-            } else if (isValidVideoId(currentVideoId)) {
-                loadSubtitleTracksAsync(context, currentVideoId);
-            } else {
-                renderSubtitleTracks(context);
-            }
+            openSubtitlesDialog(context);
+        }
+    }
+
+    private void openSubtitlesDialog(Context context) {
+        if (dialogSubtitlesOverlay == null) return;
+        if (panelAiVisionOptions != null) panelAiVisionOptions.setVisibility(View.GONE);
+        dialogSubtitlesOverlay.setVisibility(View.VISIBLE);
+        if (availableSubtitleTracks != null && !availableSubtitleTracks.isEmpty()) {
+            renderSubtitleTracks(context);
+        } else {
+            fetchSubtitleTracksAsync(context);
+        }
+    }
+
+    private void closeSubtitlesDialog() {
+        if (dialogSubtitlesOverlay != null) {
+            dialogSubtitlesOverlay.setVisibility(View.GONE);
+        }
+        if (btnPillSubtitles != null) {
+            btnPillSubtitles.requestFocus();
+        } else if (btnPillSummary != null) {
+            btnPillSummary.requestFocus();
         }
     }
 
     private void retryFetchSubtitleTracks(Context context) {
-        if (!isValidVideoId(currentVideoId)) {
-            currentVideoId = YouTubeCaptionFetcher.resolveVideoId(currentVideoTitle);
-        }
-        if (isValidVideoId(currentVideoId)) {
-            loadSubtitleTracksAsync(context, currentVideoId);
-        } else {
-            Toast.makeText(context, I18n.get(context, R.string.ai_subtitles_none), Toast.LENGTH_SHORT).show();
-        }
+        fetchSubtitleTracksAsync(context);
     }
 
-    private void loadSubtitleTracksAsync(Context context, String videoId) {
+    private void fetchSubtitleTracksAsync(Context context) {
         if (layoutSubtitlesLoading != null) layoutSubtitlesLoading.setVisibility(View.VISIBLE);
         if (layoutSubtitlesEmpty != null) layoutSubtitlesEmpty.setVisibility(View.GONE);
 
         fetcherExecutor.execute(() -> {
-            List<YouTubeCaptionFetcher.CaptionTrackMeta> tracks = YouTubeCaptionFetcher.fetchAvailableTracks(videoId);
+            String videoId = currentVideoId;
+            if (!isValidVideoId(videoId)) {
+                videoId = YouTubeCaptionFetcher.resolveVideoId(currentVideoTitle);
+                if (isValidVideoId(videoId)) {
+                    currentVideoId = videoId;
+                    lastVideoId = videoId;
+                }
+            }
+
+            List<YouTubeCaptionFetcher.CaptionTrackMeta> tracks = new ArrayList<>();
+            if (isValidVideoId(videoId)) {
+                tracks = YouTubeCaptionFetcher.fetchAvailableTracks(videoId);
+            }
+
+            final List<YouTubeCaptionFetcher.CaptionTrackMeta> finalTracks = tracks;
             mainHandler.post(() -> {
                 if (!isShowing) return;
                 if (layoutSubtitlesLoading != null) layoutSubtitlesLoading.setVisibility(View.GONE);
                 availableSubtitleTracks.clear();
-                if (tracks != null) availableSubtitleTracks.addAll(tracks);
+                if (finalTracks != null) availableSubtitleTracks.addAll(finalTracks);
                 renderSubtitleTracks(context);
             });
         });
@@ -3110,8 +3165,7 @@ public class AiSummaryOverlay {
 
         if (selectedSubtitleTrack != null && selectedSubtitleTrack.baseUrl.equals(track.baseUrl) && !currentTranscript.isEmpty()) {
             Toast.makeText(context, isEn ? "Track already active" : "Pista ya seleccionada", Toast.LENGTH_SHORT).show();
-            if (panelAiSubtitles != null) panelAiSubtitles.setVisibility(View.GONE);
-            if (btnPillSummary != null) btnPillSummary.requestFocus();
+            closeSubtitlesDialog();
             return;
         }
 
@@ -3141,7 +3195,7 @@ public class AiSummaryOverlay {
                 if (!isShowing) return;
                 setTranscriptButtonsLoading(false);
                 if (layoutSubtitlesLoading != null) layoutSubtitlesLoading.setVisibility(View.GONE);
-                if (panelAiSubtitles != null) panelAiSubtitles.setVisibility(View.GONE);
+                closeSubtitlesDialog();
 
                 if (!newTranscript.isEmpty()) {
                     currentTranscript = newTranscript;
@@ -3177,9 +3231,6 @@ public class AiSummaryOverlay {
 
     private void updateSubtitleBadges() {
         String code = selectedSubtitleTrack != null ? selectedSubtitleTrack.languageCode.toUpperCase() : (!currentTrackLang.isEmpty() ? currentTrackLang.toUpperCase() : "--");
-        if (btnAiSubtitles != null) {
-            btnAiSubtitles.setText("💬 " + code);
-        }
         if (btnPillSubtitles != null) {
             Context ctx = overlayView != null ? overlayView.getContext() : ButtonMappingService.instance;
             String base = ctx != null ? I18n.get(ctx, R.string.ai_pill_subtitles) : "💬 Subtitles";

@@ -302,7 +302,7 @@
     <!-- AI Assistant Drawer Overlay -->
     <string name="ai_header_title">✨ OmniTV AI</string>
     <string name="ai_voice_btn">🎙️ Voice</string>
-    <string name="ai_new_chat">🔄 New chat</string>
+    <string name="ai_new_chat">🔄 New</string>
     <string name="ai_close">✕ Close</string>
     <string name="ai_detecting_video">📺 Detecting active video...</string>
     <string name="ai_ready">✨ Ready to analyze with Gemini</string>
