@@ -48,12 +48,21 @@ import java.util.Map;
 public class TextTranslatorOverlay {
     private static final String TAG = "TextTranslatorOverlay";
     private static final String OWN_PACKAGE = "com.nitsutech.omnitv";
-    private static final int COMMENTS_PAGE_SIZE = 10;
+    public static final String PREF_COMMENTS_SORT_MODE = "tt_comments_sort_mode";
+    public static final String PREF_COMMENTS_PAGE_SIZE = "tt_comments_page_size";
+    public static final int DEFAULT_COMMENTS_PAGE_SIZE = 10;
     private static final String PREFS_NAME = "overlay_prefs";
     private static final String PREF_ENGINE = "tt_engine";
     private static final String PREF_LANG = "tt_lang";
     private static final String PREF_TRANSPARENCY = "tt_background_transparency";
     public static final String PREF_COMMENTS_PAGINATOR_AT_TOP = "tt_pagination_at_top";
+
+    public int getCommentsPageSize() {
+        if (context == null) return DEFAULT_COMMENTS_PAGE_SIZE;
+        int size = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(PREF_COMMENTS_PAGE_SIZE, DEFAULT_COMMENTS_PAGE_SIZE);
+        return Math.max(1, Math.min(100, size));
+    }
 
     // Keep source indices aligned with the pill order used by horizontal D-pad navigation.
     public static final int SRC_UI = 0, SRC_COMMENTS = 1, SRC_OCR = 2, SRC_LENS = 3;
@@ -72,6 +81,7 @@ public class TextTranslatorOverlay {
     private final TextView[] srcButtons = new TextView[4];
     private TextView btnEngine;
     private TextView btnLang;
+    private TextView btnCommentSort;
     private TextView btnTranslateAll;
     private TextView btnTransparency;
     private TextView btnTemporaryTransparency;
@@ -98,6 +108,7 @@ public class TextTranslatorOverlay {
     private int currentSource = SRC_UI;
     private int currentEngine = 0; // 0: Standard, 1: AI Engine
     private String currentTargetLang = "es";
+    private int currentSortMode = com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_TOP;
     private final List<YouTubeCommentItem> mainItems = new ArrayList<>();
     private final List<YouTubeCommentItem> replyItems = new ArrayList<>();
     private boolean isShowingReplies = false;
@@ -180,6 +191,7 @@ public class TextTranslatorOverlay {
             currentTargetLang = "es";
             prefs.edit().putString(PREF_LANG, currentTargetLang).apply();
         }
+        currentSortMode = prefs.getInt(PREF_COMMENTS_SORT_MODE, com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_TOP);
 
         LayoutInflater inflater = LayoutInflater.from(I18n.getLocalizedContext(context));
         overlayView = inflater.inflate(R.layout.view_text_translator_overlay, null);
@@ -189,6 +201,7 @@ public class TextTranslatorOverlay {
         updateMenuInternalFilters();
         updateEngineButtonLabel();
         updateLangButtonLabel();
+        updateCommentSortButton();
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -268,6 +281,7 @@ public class TextTranslatorOverlay {
         srcButtons[SRC_LENS] = overlayView.findViewById(R.id.tt_src_lens);
         btnEngine = overlayView.findViewById(R.id.tt_btn_engine);
         btnLang = overlayView.findViewById(R.id.tt_btn_lang);
+        btnCommentSort = overlayView.findViewById(R.id.tt_btn_comment_sort);
         btnTranslateAll = overlayView.findViewById(R.id.tt_btn_translate_all);
         btnTransparency = overlayView.findViewById(R.id.tt_btn_transparency);
         btnTemporaryTransparency = overlayView.findViewById(R.id.tt_btn_temporary_transparency);
@@ -301,7 +315,7 @@ public class TextTranslatorOverlay {
             });
         }
 
-        View[] focusablePills = {btnClose, btnEngine, btnLang, btnTranslateAll, btnTransparency,
+        View[] focusablePills = {btnClose, btnEngine, btnLang, btnCommentSort, btnTranslateAll, btnTransparency,
                 btnTemporaryTransparency};
         for (View pill : focusablePills) {
             if (pill != null) pill.setOnFocusChangeListener((v, hasFocus) -> setBackgroundAlpha(v, getPillAlpha()));
@@ -325,6 +339,10 @@ public class TextTranslatorOverlay {
             refreshDisplayedItems();
         });
 
+        if (btnCommentSort != null) {
+            btnCommentSort.setOnFocusChangeListener((v, hasFocus) -> setBackgroundAlpha(v, getPillAlpha()));
+            btnCommentSort.setOnClickListener(v -> toggleCommentSort());
+        }
         btnTranslateAll.setOnClickListener(v -> translateAllCurrentItems());
         btnTransparency.setOnClickListener(v -> cycleTransparencyLevel());
         btnTemporaryTransparency.setOnClickListener(v -> cycleTemporaryTransparencyLevel());
@@ -350,6 +368,7 @@ public class TextTranslatorOverlay {
                 srcButtons[i].setPaintFlags(srcButtons[i].getPaintFlags() & ~Paint.UNDERLINE_TEXT_FLAG);
             }
         }
+        updateCommentSortButton();
     }
 
     private void updateEngineButtonLabel() {
@@ -392,6 +411,46 @@ public class TextTranslatorOverlay {
             default: res = R.string.comments_lang_es; break;
         }
         btnLang.setText(I18n.get(context, res));
+    }
+
+    private void toggleCommentSort() {
+        currentSortMode = (currentSortMode == com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_TOP)
+                ? com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_NEWEST
+                : com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_TOP;
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(PREF_COMMENTS_SORT_MODE, currentSortMode)
+                .apply();
+        updateCommentSortButton();
+
+        int toastRes = (currentSortMode == com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_NEWEST)
+                ? R.string.tt_sort_newest_toast
+                : R.string.tt_sort_top_toast;
+        Toast.makeText(context, I18n.get(context, toastRes), Toast.LENGTH_SHORT).show();
+
+        if (currentSource == SRC_COMMENTS && isShowing) {
+            if (isShowingReplies) {
+                showMainItems();
+            }
+            mainItems.clear();
+            nextContinuationToken = null;
+            currentCommentsPage = 0;
+            containerItems.removeAllViews();
+            updatePaginationControls();
+            textStatus.setText(I18n.get(context, R.string.comments_loading));
+            loadComments(++loadGeneration);
+        }
+    }
+
+    private void updateCommentSortButton() {
+        if (btnCommentSort == null) return;
+        boolean visible = (currentSource == SRC_COMMENTS && !isShowingReplies);
+        btnCommentSort.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        int labelRes = (currentSortMode == com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_NEWEST)
+                ? R.string.tt_sort_newest
+                : R.string.tt_sort_top;
+        btnCommentSort.setText(I18n.get(context, labelRes));
     }
 
     private boolean isSupportedTargetLanguage(String language) {
@@ -656,7 +715,7 @@ public class TextTranslatorOverlay {
                 return;
             }
 
-            YouTubeCommentFetcher.fetchVideoCommentsAsync(vId, null, new YouTubeCommentFetcher.CommentsCallback() {
+            YouTubeCommentFetcher.fetchVideoCommentsAsync(vId, null, currentSortMode, new YouTubeCommentFetcher.CommentsCallback() {
                 @Override
                 public void onSuccess(List<YouTubeCommentItem> comments, String nextToken) {
                     handler.post(() -> {
@@ -731,9 +790,10 @@ public class TextTranslatorOverlay {
     }
 
     private List<YouTubeCommentItem> getCurrentCommentsPageItems() {
-        int start = currentCommentsPage * COMMENTS_PAGE_SIZE;
+        int pageSize = getCommentsPageSize();
+        int start = currentCommentsPage * pageSize;
         if (start >= mainItems.size()) return new ArrayList<>();
-        int end = Math.min(start + COMMENTS_PAGE_SIZE, mainItems.size());
+        int end = Math.min(start + pageSize, mainItems.size());
         return new ArrayList<>(mainItems.subList(start, end));
     }
 
@@ -749,7 +809,7 @@ public class TextTranslatorOverlay {
         if (!visible) return;
 
         boolean canGoPrevious = currentCommentsPage > 0;
-        boolean canGoNext = ((currentCommentsPage + 1) * COMMENTS_PAGE_SIZE) < mainItems.size()
+        boolean canGoNext = ((currentCommentsPage + 1) * getCommentsPageSize()) < mainItems.size()
                 || (nextContinuationToken != null && !nextContinuationToken.isEmpty());
         btnPreviousPage.setEnabled(canGoPrevious && !isLoadingMore);
         btnPreviousPage.setFocusable(canGoPrevious && !isLoadingMore);
@@ -780,7 +840,7 @@ public class TextTranslatorOverlay {
     }
 
     private void showCommentsPage(int page, View restoreFocus) {
-        if (page < 0 || page * COMMENTS_PAGE_SIZE >= mainItems.size()) return;
+        if (page < 0 || page * getCommentsPageSize() >= mainItems.size()) return;
         currentCommentsPage = page;
         hasJustChangedCommentsPage = true;
         textStatus.setText(String.format(I18n.get(context, R.string.tt_comments_count), mainItems.size()));
@@ -801,7 +861,7 @@ public class TextTranslatorOverlay {
     private void goToNextCommentsPage() {
         if (isShowingReplies || isLoadingMore) return;
         final int requestedPage = currentCommentsPage + 1;
-        int requestedStart = requestedPage * COMMENTS_PAGE_SIZE;
+        int requestedStart = requestedPage * getCommentsPageSize();
         if (requestedStart < mainItems.size()) {
             showCommentsPage(requestedPage, btnNextPage);
             return;
@@ -818,7 +878,7 @@ public class TextTranslatorOverlay {
         updatePaginationControls();
         textStatus.setText(I18n.get(context, R.string.comments_loading));
 
-        YouTubeCommentFetcher.fetchVideoCommentsAsync(null, requestedToken, new YouTubeCommentFetcher.CommentsCallback() {
+        YouTubeCommentFetcher.fetchVideoCommentsAsync(null, requestedToken, currentSortMode, new YouTubeCommentFetcher.CommentsCallback() {
             @Override
             public void onSuccess(List<YouTubeCommentItem> newComments, String nextToken) {
                 handler.post(() -> {
@@ -828,7 +888,7 @@ public class TextTranslatorOverlay {
                     nextContinuationToken = nextToken;
                     textStatus.setText(String.format(I18n.get(context, R.string.tt_comments_count), mainItems.size()));
 
-                    if (requestedPage * COMMENTS_PAGE_SIZE < mainItems.size()) {
+                    if (requestedPage * getCommentsPageSize() < mainItems.size()) {
                         showCommentsPage(requestedPage, restoreFocus);
                     } else if (nextContinuationToken != null && !nextContinuationToken.isEmpty()
                             && !nextContinuationToken.equals(requestedToken)) {
@@ -1109,6 +1169,7 @@ public class TextTranslatorOverlay {
         }
         isShowingReplies = true;
         updatePaginationControls();
+        updateCommentSortButton();
         if (!parentItem.replies.isEmpty()) {
             showReplyItems(parentItem, parentItem.replies);
             return;
@@ -1166,6 +1227,7 @@ public class TextTranslatorOverlay {
         preserveScrollY = mainReturnScrollY;
         renderList(currentSource == SRC_COMMENTS ? getCurrentCommentsPageItems() : mainItems, mainReturnIndex);
         updatePaginationControls();
+        updateCommentSortButton();
     }
 
     // ------------------------------------------------------------------------------------------
@@ -1263,6 +1325,7 @@ public class TextTranslatorOverlay {
         setBackgroundAlpha(btnClose, pillAlpha);
         setBackgroundAlpha(btnEngine, pillAlpha);
         setBackgroundAlpha(btnLang, pillAlpha);
+        setBackgroundAlpha(btnCommentSort, pillAlpha);
         setBackgroundAlpha(btnTranslateAll, pillAlpha);
         setBackgroundAlpha(btnTransparency, pillAlpha);
         setBackgroundAlpha(btnTemporaryTransparency, pillAlpha);
@@ -1734,6 +1797,7 @@ public class TextTranslatorOverlay {
         java.util.List<View> pills = new java.util.ArrayList<>();
         if (btnEngine != null && btnEngine.getVisibility() == View.VISIBLE) pills.add(btnEngine);
         if (btnLang != null && btnLang.getVisibility() == View.VISIBLE) pills.add(btnLang);
+        if (btnCommentSort != null && btnCommentSort.getVisibility() == View.VISIBLE) pills.add(btnCommentSort);
         if (btnTranslateAll != null && btnTranslateAll.getVisibility() == View.VISIBLE) pills.add(btnTranslateAll);
         if (btnTransparency != null && btnTransparency.getVisibility() == View.VISIBLE) pills.add(btnTransparency);
         if (btnTemporaryTransparency != null && btnTemporaryTransparency.getVisibility() == View.VISIBLE) pills.add(btnTemporaryTransparency);

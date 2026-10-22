@@ -280,6 +280,8 @@ public class QuickMenuOverlay {
     private boolean openRouterPickerForVot;
     private TextView btnAiUiLangToggle;
     private TextView btnAiTranslatorPagerPosition;
+    private TextView btnAiCommentsSortToggle;
+    private TextView btnCommentsPerPageDec, btnCommentsPerPageInc, txtCommentsPerPage;
     private TextView btnAiVoiceTriggerMode;
     private TextView btnAiVoiceHoldDuration;
     private TextView btnAiVoiceInteractionMode;
@@ -805,6 +807,10 @@ public class QuickMenuOverlay {
         btnAiVisionModelToggle       = rootView.findViewById(R.id.btn_ai_vision_model_toggle);
         btnAiUiLangToggle            = rootView.findViewById(R.id.btn_ai_ui_lang_toggle);
         btnAiTranslatorPagerPosition = rootView.findViewById(R.id.btn_ai_translator_pager_position);
+        btnAiCommentsSortToggle      = rootView.findViewById(R.id.btn_ai_comments_sort_toggle);
+        btnCommentsPerPageDec        = rootView.findViewById(R.id.btn_comments_per_page_dec);
+        txtCommentsPerPage           = rootView.findViewById(R.id.txt_comments_per_page);
+        btnCommentsPerPageInc        = rootView.findViewById(R.id.btn_comments_per_page_inc);
         btnAiVoiceTriggerMode        = rootView.findViewById(R.id.btn_ai_voice_trigger_mode);
         btnAiVoiceHoldDuration       = rootView.findViewById(R.id.btn_ai_voice_hold_duration);
         btnAiVoiceInteractionMode    = rootView.findViewById(R.id.btn_ai_voice_interaction_mode);
@@ -1564,6 +1570,14 @@ public class QuickMenuOverlay {
         }
         if (current == btnAiTranslatorPagerPosition) {
             cycleAiTranslatorPagerPosition(delta);
+            return true;
+        }
+        if (current == btnAiCommentsSortToggle) {
+            cycleAiCommentsSort(delta);
+            return true;
+        }
+        if (current == btnCommentsPerPageDec || current == btnCommentsPerPageInc || current == txtCommentsPerPage) {
+            adjustCommentsPerPage(delta);
             return true;
         }
         if (current == btnAiVoiceTriggerMode) {
@@ -3064,6 +3078,22 @@ public class QuickMenuOverlay {
                 }
             });
         }
+        if (btnAiCommentsSortToggle != null) {
+            btnAiCommentsSortToggle.setOnClickListener(v -> cycleAiCommentsSort(1));
+        }
+        setupAutoRepeatStepButton(btnCommentsPerPageDec, -1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                adjustCommentsPerPage(step);
+            }
+        });
+        setupAutoRepeatStepButton(btnCommentsPerPageInc, 1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                adjustCommentsPerPage(step);
+            }
+        });
+        if (txtCommentsPerPage != null) {
+            txtCommentsPerPage.setOnClickListener(v -> cycleCommentsPerPagePreset());
+        }
         if (btnAiVoiceTriggerMode != null) {
             btnAiVoiceTriggerMode.setOnClickListener(v -> cycleAiVoiceTriggerMode(1));
         }
@@ -3601,6 +3631,45 @@ public class QuickMenuOverlay {
         updateAiSummaryConfigPanel();
     }
 
+    private void cycleAiCommentsSort(int delta) {
+        SharedPreferences op = getOverlayPrefs();
+        int current = op.getInt(
+                com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_SORT_MODE,
+                com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_TOP);
+        int next = (current == com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_TOP)
+                ? com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_NEWEST
+                : com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_TOP;
+        op.edit().putInt(com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_SORT_MODE, next).apply();
+        updateAiSummaryConfigPanel();
+    }
+
+    private void adjustCommentsPerPage(int step) {
+        SharedPreferences op = getOverlayPrefs();
+        int current = op.getInt(
+                com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_PAGE_SIZE,
+                com.nitsutech.omnitv.translator.TextTranslatorOverlay.DEFAULT_COMMENTS_PAGE_SIZE);
+        int next = Math.max(1, Math.min(100, current + step));
+        op.edit().putInt(com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_PAGE_SIZE, next).apply();
+        updateAiSummaryConfigPanel();
+    }
+
+    private void cycleCommentsPerPagePreset() {
+        SharedPreferences op = getOverlayPrefs();
+        int current = op.getInt(
+                com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_PAGE_SIZE,
+                com.nitsutech.omnitv.translator.TextTranslatorOverlay.DEFAULT_COMMENTS_PAGE_SIZE);
+        int[] presets = {5, 10, 15, 20, 25, 30, 50, 100};
+        int next = presets[0];
+        for (int i = 0; i < presets.length; i++) {
+            if (presets[i] > current) {
+                next = presets[i];
+                break;
+            }
+        }
+        op.edit().putInt(com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_PAGE_SIZE, next).apply();
+        updateAiSummaryConfigPanel();
+    }
+
     private void updateAiSummaryConfigPanel() {
         SharedPreferences op = getOverlayPrefs();
         int provider = op.getInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_PROVIDER, 0);
@@ -3684,6 +3753,24 @@ public class QuickMenuOverlay {
             int positionRes = atTop ? R.string.ai_tt_pager_top : R.string.ai_tt_pager_bottom;
             btnAiTranslatorPagerPosition.setText(I18n.get(context, R.string.ai_tt_pager_position,
                     I18n.get(context, positionRes)) + "  (◄ / ►)");
+        }
+
+        if (btnAiCommentsSortToggle != null) {
+            int sortMode = op.getInt(
+                    com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_SORT_MODE,
+                    com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_TOP);
+            int sortRes = (sortMode == com.nitsutech.omnitv.comments.YouTubeCommentFetcher.SORT_NEWEST)
+                    ? R.string.tt_sort_newest_label
+                    : R.string.tt_sort_top_label;
+            btnAiCommentsSortToggle.setText(I18n.get(context, R.string.ai_tt_comments_sort,
+                    I18n.get(context, sortRes)) + "  (◄ / ►)");
+        }
+
+        if (txtCommentsPerPage != null) {
+            int pageSize = op.getInt(
+                    com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_PAGE_SIZE,
+                    com.nitsutech.omnitv.translator.TextTranslatorOverlay.DEFAULT_COMMENTS_PAGE_SIZE);
+            txtCommentsPerPage.setText(String.valueOf(pageSize));
         }
 
         if (btnAiApiKeyConfig != null) {

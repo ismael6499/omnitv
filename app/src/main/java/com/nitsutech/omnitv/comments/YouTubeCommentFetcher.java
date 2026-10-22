@@ -29,17 +29,30 @@ public class YouTubeCommentFetcher {
 
     private static final String NEXT_URL = "https://www.youtube.com/youtubei/v1/next?key=" + getInnerTubeKey();
 
+    public static final int SORT_TOP = 0;
+    public static final int SORT_NEWEST = 1;
+
+    public static class SortTokens {
+        public String topToken = null;
+        public String newestToken = null;
+    }
+
     public interface CommentsCallback {
         void onSuccess(List<YouTubeCommentItem> comments, String nextContinuationToken);
         void onError(String error);
     }
 
     public static void fetchVideoCommentsAsync(final String videoId, final String continuationToken, final CommentsCallback callback) {
-        fetchCommentsAsync(videoId, continuationToken, false, callback);
+        fetchVideoCommentsAsync(videoId, continuationToken, SORT_TOP, callback);
+    }
+
+    public static void fetchVideoCommentsAsync(final String videoId, final String continuationToken,
+                                               final int sortMode, final CommentsCallback callback) {
+        fetchCommentsAsync(videoId, continuationToken, sortMode, false, callback);
     }
 
     private static void fetchCommentsAsync(final String videoId, final String continuationToken,
-                                           final boolean repliesOnly, final CommentsCallback callback) {
+                                           final int sortMode, final boolean repliesOnly, final CommentsCallback callback) {
         new Thread(() -> {
             try {
                 JSONObject body = new JSONObject();
@@ -66,14 +79,39 @@ public class YouTubeCommentFetcher {
                 }
 
                 JSONObject root = new JSONObject(response);
+
+                // If this is an initial video query (no continuationToken passed yet), check if sort tokens are directly in the response:
+                if (continuationToken == null || continuationToken.isEmpty()) {
+                    SortTokens sortTokens = extractSortTokens(root);
+                    if (sortMode == SORT_NEWEST && sortTokens.newestToken != null) {
+                        Log.d(TAG, "Resolving newest comments sort token directly from video metadata");
+                        fetchCommentsAsync(null, sortTokens.newestToken, sortMode, repliesOnly, callback);
+                        return;
+                    } else if (sortMode == SORT_TOP && sortTokens.topToken != null) {
+                        Log.d(TAG, "Resolving top comments sort token directly from video metadata");
+                        fetchCommentsAsync(null, sortTokens.topToken, sortMode, repliesOnly, callback);
+                        return;
+                    }
+                }
+
                 List<YouTubeCommentItem> list = new ArrayList<>();
                 String nextToken = extractCommentsAndContinuation(root, list, repliesOnly);
 
                 // If initial video query didn't return comments directly, look for initial comment section continuation token
                 if (list.isEmpty() && nextToken != null && (continuationToken == null || continuationToken.isEmpty())) {
                     Log.d(TAG, "Resolving comment section continuation token: " + nextToken);
-                    fetchCommentsAsync(null, nextToken, false, callback);
+                    fetchCommentsAsync(null, nextToken, sortMode, false, callback);
                     return;
+                }
+
+                // If we resolved the comment section and requested newest, but default top comments arrived and header has newestToken:
+                if (!repliesOnly && sortMode == SORT_NEWEST && continuationToken != null) {
+                    SortTokens headerSort = extractSortTokens(root);
+                    if (headerSort.newestToken != null && !headerSort.newestToken.equals(continuationToken)) {
+                        Log.d(TAG, "Header provided newest sort token; switching to newest: " + headerSort.newestToken);
+                        fetchCommentsAsync(null, headerSort.newestToken, sortMode, repliesOnly, callback);
+                        return;
+                    }
                 }
 
                 if (callback != null) callback.onSuccess(list, nextToken);
@@ -85,7 +123,70 @@ public class YouTubeCommentFetcher {
     }
 
     public static void fetchRepliesAsync(final String replyContinuationToken, final CommentsCallback callback) {
-        fetchCommentsAsync(null, replyContinuationToken, true, callback);
+        fetchCommentsAsync(null, replyContinuationToken, SORT_TOP, true, callback);
+    }
+
+    public static SortTokens extractSortTokens(JSONObject root) {
+        SortTokens result = new SortTokens();
+        if (root == null) return result;
+        findSortFilterSubMenuRenderer(root, result);
+        return result;
+    }
+
+    private static boolean findSortFilterSubMenuRenderer(Object node, SortTokens result) {
+        if (node instanceof JSONObject) {
+            JSONObject obj = (JSONObject) node;
+            if (obj.has("sortFilterSubMenuRenderer")) {
+                JSONObject menu = obj.optJSONObject("sortFilterSubMenuRenderer");
+                if (menu != null && menu.has("subMenuItems")) {
+                    JSONArray items = menu.optJSONArray("subMenuItems");
+                    if (items != null) {
+                        for (int i = 0; i < items.length(); i++) {
+                            JSONObject item = items.optJSONObject(i);
+                            if (item == null) continue;
+                            String title = item.optString("title", "").toLowerCase();
+                            String token = null;
+                            JSONObject ep = item.optJSONObject("serviceEndpoint");
+                            if (ep == null) ep = item.optJSONObject("endpoint");
+                            if (ep != null) {
+                                JSONObject cmd = ep.optJSONObject("continuationCommand");
+                                if (cmd == null) {
+                                    JSONObject ce = ep.optJSONObject("continuationEndpoint");
+                                    if (ce != null) cmd = ce.optJSONObject("continuationCommand");
+                                }
+                                if (cmd != null) {
+                                    token = cmd.optString("token", null);
+                                }
+                            }
+                            if (token != null && !token.isEmpty()) {
+                                if (title.contains("top") || (!title.contains("new") && i == 0)) {
+                                    if (result.topToken == null) result.topToken = token;
+                                } else if (title.contains("new") || i == 1) {
+                                    if (result.newestToken == null) result.newestToken = token;
+                                }
+                            }
+                        }
+                        if (result.topToken != null || result.newestToken != null) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            java.util.Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                if (findSortFilterSubMenuRenderer(obj.opt(keys.next()), result)) {
+                    if (result.topToken != null && result.newestToken != null) return true;
+                }
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.length(); i++) {
+                if (findSortFilterSubMenuRenderer(arr.opt(i), result)) {
+                    if (result.topToken != null && result.newestToken != null) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static String extractCommentsAndContinuation(JSONObject root, List<YouTubeCommentItem> outList, boolean repliesOnly) {
