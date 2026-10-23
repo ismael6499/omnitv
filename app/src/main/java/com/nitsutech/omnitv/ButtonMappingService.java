@@ -1198,6 +1198,7 @@ public class ButtonMappingService extends AccessibilityService {
         try {
             IntentFilter filter = new IntentFilter();
             filter.addAction(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
             filter.addAction("com.nitsutech.omnitv.ACTION_TRANSLATE_SCREEN");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -1217,8 +1218,25 @@ public class ButtonMappingService extends AccessibilityService {
                 triggerScreenTranslation();
                 return;
             }
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                Log.d(TAG, "Screen OFF detected! Auto-dismissing black screen if active.");
+                if (isBlackScreenActive || blackOverlayView != null) {
+                    dismissBlackScreen();
+                    isDismissingBlackScreenKey = false;
+                    blackScreenDismissKeyCode = 0;
+                    resetButtonStateMachines();
+                }
+                return;
+            }
             if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
                 Log.d(TAG, "Screen ON detected! Performing auto-reset of temporary modes.");
+                if (isBlackScreenActive || blackOverlayView != null) {
+                    Log.d(TAG, "Screen ON: Dismissing black screen overlay.");
+                    dismissBlackScreen();
+                    isDismissingBlackScreenKey = false;
+                    blackScreenDismissKeyCode = 0;
+                    resetButtonStateMachines();
+                }
                 checkDaytimeDimmerReset();
                 SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
                 if (prefs.getBoolean(KEY_CINE_MODE, false)) {
@@ -1935,14 +1953,25 @@ public class ButtonMappingService extends AccessibilityService {
 
     private void showBlackScreen() {
         if (isBlackScreenActive) return;
+        isBlackScreenActive = true;
         dismissStillWatchingPrompt();
 
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (!isBlackScreenActive) return;
                 try {
                     WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-                    if (windowManager == null) return;
+                    if (windowManager == null) {
+                        isBlackScreenActive = false;
+                        return;
+                    }
+
+                    if (blackOverlayView != null) {
+                        try {
+                            windowManager.removeView(blackOverlayView);
+                        } catch (Exception ignored) {}
+                    }
 
                     blackOverlayView = new View(ButtonMappingService.this);
                     blackOverlayView.setBackgroundColor(Color.BLACK);
@@ -1963,17 +1992,19 @@ public class ButtonMappingService extends AccessibilityService {
                     }
 
                     windowManager.addView(blackOverlayView, params);
-                    isBlackScreenActive = true;
                     Log.d(TAG, "Black screen overlay added successfully.");
                 } catch (Exception e) {
                     Log.e(TAG, "Error showing black screen overlay", e);
+                    isBlackScreenActive = false;
+                    blackOverlayView = null;
                 }
             }
         });
     }
 
     private void dismissBlackScreen() {
-        if (!isBlackScreenActive || blackOverlayView == null) return;
+        if (!isBlackScreenActive && blackOverlayView == null) return;
+        isBlackScreenActive = false;
 
         handler.post(new Runnable() {
             @Override
@@ -1992,6 +2023,24 @@ public class ButtonMappingService extends AccessibilityService {
                 }
             }
         });
+    }
+
+    private void resetButtonStateMachines() {
+        youtube190State.isPressed = false;
+        youtube190State.isLongPressTriggered = false;
+        youtube190State.isComboConsumed = false;
+        youtube189State.isPressed = false;
+        youtube189State.isLongPressTriggered = false;
+        youtube189State.isComboConsumed = false;
+        muteState.isPressed = false;
+        muteState.isLongPressTriggered = false;
+        muteState.isComboConsumed = false;
+        isInputPressed = false;
+        isInputLongPressTriggered = false;
+        isInputComboConsumed = false;
+        pendingComboKey = null;
+        pendingComboClickCount = 0;
+        handler.removeCallbacks(comboTimeoutRunnable);
     }
 
     private void pauseMediaAndBlackScreen() {
@@ -4897,21 +4946,7 @@ public class ButtonMappingService extends AccessibilityService {
                     dismissBlackScreen();
 
                     // Reset all button state machines so next press starts completely fresh
-                    youtube190State.isPressed = false;
-                    youtube190State.isLongPressTriggered = false;
-                    youtube190State.isComboConsumed = false;
-                    youtube189State.isPressed = false;
-                    youtube189State.isLongPressTriggered = false;
-                    youtube189State.isComboConsumed = false;
-                    muteState.isPressed = false;
-                    muteState.isLongPressTriggered = false;
-                    muteState.isComboConsumed = false;
-                    isInputPressed = false;
-                    isInputLongPressTriggered = false;
-                    isInputComboConsumed = false;
-                    pendingComboKey = null;
-                    pendingComboClickCount = 0;
-                    handler.removeCallbacks(comboTimeoutRunnable);
+                    resetButtonStateMachines();
 
                     // If user pressed YouTube, Home (Casita), or TV Input while screen was black,
                     // do NOT consume the key press so the app/home launches naturally!
@@ -4926,21 +4961,7 @@ public class ButtonMappingService extends AccessibilityService {
                 if (isDismissingBlackScreenKey && (keyCode == blackScreenDismissKeyCode || blackScreenDismissKeyCode == 0)) {
                     isDismissingBlackScreenKey = false;
                     blackScreenDismissKeyCode = 0;
-                    youtube190State.isPressed = false;
-                    youtube190State.isLongPressTriggered = false;
-                    youtube190State.isComboConsumed = false;
-                    youtube189State.isPressed = false;
-                    youtube189State.isLongPressTriggered = false;
-                    youtube189State.isComboConsumed = false;
-                    muteState.isPressed = false;
-                    muteState.isLongPressTriggered = false;
-                    muteState.isComboConsumed = false;
-                    isInputPressed = false;
-                    isInputLongPressTriggered = false;
-                    isInputComboConsumed = false;
-                    pendingComboKey = null;
-                    pendingComboClickCount = 0;
-                    handler.removeCallbacks(comboTimeoutRunnable);
+                    resetButtonStateMachines();
                 }
             }
             return true; // Consume wake-up keypresses (DOWN & UP) so screen wakes up cleanly

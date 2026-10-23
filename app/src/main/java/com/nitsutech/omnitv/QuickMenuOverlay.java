@@ -1576,10 +1576,6 @@ public class QuickMenuOverlay {
             cycleAiCommentsSort(delta);
             return true;
         }
-        if (current == btnCommentsPerPageDec || current == btnCommentsPerPageInc || current == txtCommentsPerPage) {
-            adjustCommentsPerPage(delta);
-            return true;
-        }
         if (current == btnAiVoiceTriggerMode) {
             cycleAiVoiceTriggerMode(delta);
             return true;
@@ -3091,9 +3087,6 @@ public class QuickMenuOverlay {
                 adjustCommentsPerPage(step);
             }
         });
-        if (txtCommentsPerPage != null) {
-            txtCommentsPerPage.setOnClickListener(v -> cycleCommentsPerPagePreset());
-        }
         if (btnAiVoiceTriggerMode != null) {
             btnAiVoiceTriggerMode.setOnClickListener(v -> cycleAiVoiceTriggerMode(1));
         }
@@ -3653,22 +3646,6 @@ public class QuickMenuOverlay {
         updateAiSummaryConfigPanel();
     }
 
-    private void cycleCommentsPerPagePreset() {
-        SharedPreferences op = getOverlayPrefs();
-        int current = op.getInt(
-                com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_PAGE_SIZE,
-                com.nitsutech.omnitv.translator.TextTranslatorOverlay.DEFAULT_COMMENTS_PAGE_SIZE);
-        int[] presets = {5, 10, 15, 20, 25, 30, 50, 100};
-        int next = presets[0];
-        for (int i = 0; i < presets.length; i++) {
-            if (presets[i] > current) {
-                next = presets[i];
-                break;
-            }
-        }
-        op.edit().putInt(com.nitsutech.omnitv.translator.TextTranslatorOverlay.PREF_COMMENTS_PAGE_SIZE, next).apply();
-        updateAiSummaryConfigPanel();
-    }
 
     private void updateAiSummaryConfigPanel() {
         SharedPreferences op = getOverlayPrefs();
