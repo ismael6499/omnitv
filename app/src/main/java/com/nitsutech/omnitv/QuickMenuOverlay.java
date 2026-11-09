@@ -6300,6 +6300,9 @@ public class QuickMenuOverlay {
     private void updateButtonCombosPanel() {
         SharedPreferences op = getOverlayPrefs();
         boolean enabled = op.getBoolean("btn_combos_enabled", true);
+        if (ButtonMappingService.instance != null) {
+            ButtonMappingService.instance.updateCombosEnabled(enabled);
+        }
         int muteOk = op.getInt("combo_mute_ok_action", 23);
         int muteOk2 = op.getInt("combo_mute_ok_2_action", 0);
         int muteRight = op.getInt("combo_mute_right_action", 24);

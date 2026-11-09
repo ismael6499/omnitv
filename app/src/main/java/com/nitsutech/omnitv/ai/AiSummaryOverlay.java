@@ -2111,11 +2111,47 @@ public class AiSummaryOverlay {
         Toast.makeText(context, isEn ? "🔄 Conversation reset" : "🔄 Conversación reiniciada", Toast.LENGTH_SHORT).show();
     }
 
+    public static void clearSavedConversation(Context context) {
+        if (context == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(AiSummaryEngine.PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit()
+                    .remove("ai_saved_conversation")
+                    .remove("ai_saved_suggested_questions")
+                    .remove("ai_last_transcript")
+                    .remove("ai_last_video_title")
+                    .remove("ai_last_video_id")
+                    .remove("ai_saved_conversation_timestamp")
+                    .apply();
+            Log.d(TAG, "Cleared saved AI conversation from preferences.");
+        } catch (Exception ignored) {}
+    }
+
+    public static void clearSavedConversationIfExpired(Context context) {
+        if (context == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(AiSummaryEngine.PREFS_NAME, Context.MODE_PRIVATE);
+            long savedTimestamp = prefs.getLong("ai_saved_conversation_timestamp", 0);
+            long now = System.currentTimeMillis();
+            if (prefs.contains("ai_saved_conversation") && (savedTimestamp == 0 || (now - savedTimestamp > 3600_000L))) {
+                Log.d(TAG, "Saved AI conversation is expired or untimestamped legacy. Purging on startup.");
+                clearSavedConversation(context);
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void saveConversationToPrefs(Context context) {
         try {
             SharedPreferences prefs = context.getSharedPreferences(AiSummaryEngine.PREFS_NAME, Context.MODE_PRIVATE);
+            if (recordedTurns == null || recordedTurns.isEmpty()) {
+                clearSavedConversation(context);
+                return;
+            }
+
             JSONArray turnsArray = new JSONArray();
-            for (ChatTurn turn : recordedTurns) {
+            int startIdx = Math.max(0, recordedTurns.size() - 6);
+            for (int i = startIdx; i < recordedTurns.size(); i++) {
+                ChatTurn turn = recordedTurns.get(i);
                 JSONObject obj = new JSONObject();
                 obj.put("isUser", turn.isUser);
                 obj.put("text", turn.text);
@@ -2165,11 +2201,12 @@ public class AiSummaryOverlay {
             prefs.edit()
                     .putString("ai_last_video_title", lastVideoTitle != null ? lastVideoTitle : "")
                     .putString("ai_last_video_id", lastVideoId != null ? lastVideoId : "")
-                    .putString("ai_last_transcript", lastTranscript != null ? lastTranscript : "")
                     .putString("ai_saved_conversation", turnsArray.toString())
                     .putString("ai_saved_suggested_questions", lastQArr.toString())
+                    .putLong("ai_saved_conversation_timestamp", System.currentTimeMillis())
+                    .remove("ai_last_transcript")
                     .apply();
-            Log.d(TAG, "Conversation saved to SharedPreferences (" + recordedTurns.size() + " turns) for video: " + lastVideoTitle + " [id: " + lastVideoId + "]");
+            Log.d(TAG, "Conversation saved to SharedPreferences (" + turnsArray.length() + " turns) for video: " + lastVideoTitle + " [id: " + lastVideoId + "]");
         } catch (Exception e) {
             Log.e(TAG, "Error saving conversation to SharedPreferences", e);
         }
@@ -2178,6 +2215,14 @@ public class AiSummaryOverlay {
     private boolean loadConversationFromPrefs(Context context) {
         try {
             SharedPreferences prefs = context.getSharedPreferences(AiSummaryEngine.PREFS_NAME, Context.MODE_PRIVATE);
+            long savedTimestamp = prefs.getLong("ai_saved_conversation_timestamp", 0);
+            long now = System.currentTimeMillis();
+            if (prefs.contains("ai_saved_conversation") && (savedTimestamp == 0 || (now - savedTimestamp > 3600_000L))) {
+                Log.d(TAG, "Saved AI conversation is expired or untimestamped legacy. Purging old conversation from prefs.");
+                clearSavedConversation(context);
+                return false;
+            }
+
             String savedTitle = prefs.getString("ai_last_video_title", "");
             String savedId = prefs.getString("ai_last_video_id", "");
             String savedTranscript = prefs.getString("ai_last_transcript", "");

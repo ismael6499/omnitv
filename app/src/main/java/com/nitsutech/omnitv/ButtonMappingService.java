@@ -538,6 +538,33 @@ public class ButtonMappingService extends AccessibilityService {
     private long lastCountdownDetectTime = 0;
     private boolean isLastPlaylistItem = false;
     private String lastSeenMediaTitle = null;
+    private static final java.util.regex.Pattern PATTERN_PLAYLIST_VIDEOS =
+        java.util.regex.Pattern.compile("(\\d+)\\s+(videos?|elementos?)", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern PATTERN_PLAYLIST_INDEX =
+        java.util.regex.Pattern.compile("(\\d+)\\s*(/|de|of)\\s*(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private SharedPreferences cachedOverlayPrefs = null;
+    private volatile boolean cachedCombosEnabled = true;
+    private long lastInactivityTimerResetTime = 0;
+
+    public SharedPreferences getOverlayPrefs() {
+        if (cachedOverlayPrefs == null) {
+            cachedOverlayPrefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+            cachedCombosEnabled = cachedOverlayPrefs.getBoolean("btn_combos_enabled", true);
+        }
+        return cachedOverlayPrefs;
+    }
+
+    public boolean isCombosEnabled() {
+        if (cachedOverlayPrefs == null) {
+            getOverlayPrefs();
+        }
+        return cachedCombosEnabled;
+    }
+
+    public void updateCombosEnabled(boolean enabled) {
+        cachedCombosEnabled = enabled;
+    }
     private long lastMediaTitleSetTime = 0;
     private static final java.util.regex.Pattern TIME_PATTERN = 
         java.util.regex.Pattern.compile("(\\d?\\d:\\d\\d(:\\d\\d)?)\\s*(/|of|de)\\s*(\\d?\\d:\\d\\d(:\\d\\d)?)", java.util.regex.Pattern.CASE_INSENSITIVE);
@@ -627,7 +654,7 @@ public class ButtonMappingService extends AccessibilityService {
 
         // Check playlist progress and auto-detect total count (e.g. "1/2", "5/5", "10 / 10", "12 de 12", "Watch Later • 5/5")
         for (String text : info.texts) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*(/|de|of)\\s*(\\d+)").matcher(text);
+            java.util.regex.Matcher m = PATTERN_PLAYLIST_INDEX.matcher(text);
             if (m.find()) {
                 try {
                     int curIdx = Integer.parseInt(m.group(1));
@@ -644,7 +671,7 @@ public class ButtonMappingService extends AccessibilityService {
                     }
                 } catch (Exception ignored) {}
             }
-            java.util.regex.Matcher mVids = java.util.regex.Pattern.compile("(\\d+)\\s+(videos?|elementos?)").matcher(text);
+            java.util.regex.Matcher mVids = PATTERN_PLAYLIST_VIDEOS.matcher(text);
             if (mVids.find()) {
                 try {
                     int total = Integer.parseInt(mVids.group(1));
@@ -1124,14 +1151,15 @@ public class ButtonMappingService extends AccessibilityService {
         Log.d(TAG, "Service connected and ready to intercept keys");
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         QuickMenuOverlay.getInstance().preWarm(this);
+        com.nitsutech.omnitv.ai.AiSummaryOverlay.clearSavedConversationIfExpired(this);
         
         try {
             android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
             if (info != null) {
                 info.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
-                info.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+                info.flags &= ~android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
                 info.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-                info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | AccessibilityEvent.TYPE_WINDOWS_CHANGED;
                 setServiceInfo(info);
                 Log.d(TAG, "AccessibilityServiceInfo configured programmatically.");
             }
@@ -1188,8 +1216,7 @@ public class ButtonMappingService extends AccessibilityService {
             }
         }, 500);
 
-        // Start auto-pause checker
-        handler.postDelayed(autoPauseCheckRunnable, 2000);
+        // Auto-pause playlist check disabled for performance
 
         // Start night schedule checker
         handler.postDelayed(nightScheduleCheckRunnable, 3000);
@@ -1579,49 +1606,6 @@ public class ButtonMappingService extends AccessibilityService {
             String pkg = pkgSeq.toString();
             if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
                 handleForegroundPackageChanged(pkg);
-            }
-            if (pkg.contains("youtube") || pkg.contains("netflix") || pkg.contains("smarttube") || pkg.contains("disney")) {
-                Log.d(TAG, "Streaming AccEvent: pkg=" + pkg + ", type=0x" + Integer.toHexString(eventType) 
-                        + ", class=" + event.getClassName() + ", text=" + event.getText() 
-                        + ", desc=" + event.getContentDescription() 
-                        + ", items=" + event.getCurrentItemIndex() + "/" + event.getItemCount());
-                
-                // Auto-detect playlist count from event text/desc
-                if (event.getText() != null) {
-                    for (CharSequence cs : event.getText()) {
-                        if (cs != null) {
-                            String str = cs.toString();
-                            java.util.regex.Matcher mVids = java.util.regex.Pattern.compile("(\\d+)\\s+(videos?|elementos?)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(str);
-                            if (mVids.find()) {
-                                try {
-                                    int total = Integer.parseInt(mVids.group(1));
-                                    if (total > 0 && total <= 500) {
-                                        getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE).edit().putInt("auto_pause_playlist_count", total).apply();
-                                        Log.d(TAG, "Auto-detected playlist count from event text: " + total);
-                                    }
-                                } catch (Exception ignored) {}
-                            }
-                            java.util.regex.Matcher mIdx = java.util.regex.Pattern.compile("(\\d+)\\s*(/|de|of)\\s*(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(str);
-                            if (mIdx.find()) {
-                                try {
-                                    int total = Integer.parseInt(mIdx.group(3));
-                                    if (total > 0 && total <= 500) {
-                                        getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE).edit().putInt("auto_pause_playlist_count", total).apply();
-                                        Log.d(TAG, "Auto-detected playlist count from index text: " + total);
-                                    }
-                                } catch (Exception ignored) {}
-                            }
-                        }
-                    }
-                }
-
-                // Trigger auto pause check immediately on relevant streaming changes
-                if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED 
-                        || eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                        || eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
-                        || eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-                    checkAutoPause();
-                }
             }
         }
     }
@@ -4673,8 +4657,32 @@ public class ButtonMappingService extends AccessibilityService {
             else if (action == KeyEvent.ACTION_UP) lastYouTubeUpTime = now;
         }
 
-        Log.d("OmniKey", "onKeyEvent: code=" + keyCode + " (" + KeyEvent.keyCodeToString(keyCode) + "), action=" + (action == KeyEvent.ACTION_DOWN ? "DOWN" : "UP")
-                + ", repeat=" + event.getRepeatCount() + ", mutePressed=" + muteState.isPressed + ", ytPressed=" + (youtube190State.isPressed || youtube189State.isPressed));
+        boolean isNavKey = (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT);
+
+        if (isNavKey && !isBrightnessSliderActive && !isFrameStepHudActive && !isTranslationOverlayActive
+                && !isStillWatchingPromptActive && !isDismissingStillWatchingKey && !isOledSaverPromptActive
+                && !isScheduledSleepPromptActive && !isBlackScreenActive && !isDismissingBlackScreenKey
+                && !isMindfulDelayActive && !isAutoSpeedBarClickActive
+                && pendingComboKey == null && activeComboSecondaryKeyCode == -1
+                && !muteState.isPressed && (now - lastMuteDownTime >= 500) && (now - lastMuteUpTime >= 400)
+                && !QuickMenuOverlay.getInstance().isShowing() && !isDismissingQuickMenuKey
+                && !com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().isShowing() && !isDismissingAiSummaryKey
+                && !com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().isLensOverlayShowing()
+                && !com.nitsutech.omnitv.translator.TextTranslatorOverlay.getInstance(this).isShowing() && !isDismissingTextTranslatorKey) {
+            if (action == KeyEvent.ACTION_DOWN && (isStillWatchingActive || isOledSaverActive) && (now - lastInactivityTimerResetTime > 3000)) {
+                lastInactivityTimerResetTime = now;
+                if (isStillWatchingActive) resetStillWatchingTimerOnKeyPress();
+                if (isOledSaverActive) resetOledSaverTimerOnKeyPress();
+            }
+            // Fast-path early return: Pass pure D-Pad navigation directly to the OS with 0 latency!
+            return super.onKeyEvent(event);
+        }
+
+        if (isMuteKeyCode(keyCode) || isYouTubeKeyCode(keyCode) || keyCode == KeyEvent.KEYCODE_TV_INPUT || keyCode == 178) {
+            Log.d("OmniKey", "onKeyEvent: code=" + keyCode + ", action=" + (action == KeyEvent.ACTION_DOWN ? "DOWN" : "UP")
+                    + ", repeat=" + event.getRepeatCount() + ", mutePressed=" + muteState.isPressed + ", ytPressed=" + (youtube190State.isPressed || youtube189State.isPressed));
+        }
 
         // 0. Automated Speed Bar Click pass-through (do not intercept navigation while auto-speed toggling)
         if (isAutoSpeedBarClickActive) {
@@ -4782,8 +4790,7 @@ public class ButtonMappingService extends AccessibilityService {
         }
 
         // 0. Zero-Delay Button Combos Detection (Single & Double Click Support)
-        SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
-        boolean combosEnabled = prefs.getBoolean("btn_combos_enabled", true);
+        boolean combosEnabled = isCombosEnabled();
 
         if (combosEnabled) {
             // Check if there is a pending multi-click combo awaiting its 2nd click!
@@ -4889,13 +4896,18 @@ public class ButtonMappingService extends AccessibilityService {
             return true;
         }
 
-        // Reset still watching & OLED saver inactivity timers only when features are active (and prompt is not active)
+        // Reset still watching & OLED saver inactivity timers (throttled to avoid handler queue overhead on rapid navigation)
         if (action == KeyEvent.ACTION_DOWN) {
-            if (isStillWatchingActive && !isStillWatchingPromptActive) {
-                resetStillWatchingTimerOnKeyPress();
-            }
-            if (isOledSaverActive && !isOledSaverPromptActive) {
+            if (isOledSaverPromptActive) {
                 resetOledSaverTimerOnKeyPress();
+            } else if ((isStillWatchingActive || isOledSaverActive) && (now - lastInactivityTimerResetTime > 3000)) {
+                lastInactivityTimerResetTime = now;
+                if (isStillWatchingActive && !isStillWatchingPromptActive) {
+                    resetStillWatchingTimerOnKeyPress();
+                }
+                if (isOledSaverActive && !isOledSaverPromptActive) {
+                    resetOledSaverTimerOnKeyPress();
+                }
             }
         }
 
