@@ -141,7 +141,27 @@ public class QuickMenuOverlay {
     private TextView txtBrightnessPct;
     private LinearLayout containerBrightnessLevels;
     private TextView btnAddBrightnessLevel;
-    private TextView btnDimmerDayAutoReset;
+    private TextView btnGotoAutoBrightness;
+    private LinearLayout panelAutoBrightnessSchedules;
+    private TextView btnAutoBrightnessGlobalToggle;
+    private LinearLayout containerAutoBrightnessSchedules;
+    private TextView btnAddAutoBrightnessSchedule;
+    private TextView btnBackFromAutoBrightness;
+    private LinearLayout panelAutoBrightnessRuleEditor;
+    private TextView txtScheduleEditorTitle;
+    private TextView btnScheduleRuleEnabled;
+    private TextView btnSchedStartDec, txtSchedStartTime, btnSchedStartInc;
+    private TextView btnSchedEndDec, txtSchedEndTime, btnSchedEndInc;
+    private TextView btnSchedTargetMode;
+    private LinearLayout rowSchedBrightnessPct;
+    private TextView btnSchedPctDec, txtSchedPct, btnSchedPctInc;
+    private TextView btnSchedSave, btnSchedDelete, btnSchedCancel;
+    private String editingScheduleId = null;
+    private boolean editSchedEnabled = true;
+    private int editSchedStartMin = 21 * 60;
+    private int editSchedEndMin = 23 * 60 + 59;
+    private boolean editSchedUseFirstLevel = false;
+    private int editSchedPct = 80;
     private TextView btnGrayscaleDayAutoReset;
     private TextView btnDayResetStartDec, btnDayResetStartInc, txtDayResetStart;
     private TextView btnDayResetEndDec, btnDayResetEndInc, txtDayResetEnd;
@@ -510,7 +530,29 @@ public class QuickMenuOverlay {
         containerBrightnessLevels = rootView.findViewById(R.id.container_brightness_levels);
         btnAddBrightnessLevel    = rootView.findViewById(R.id.btn_add_brightness_level);
         btnGotoSliderConfig      = rootView.findViewById(R.id.btn_goto_slider_config);
-        btnDimmerDayAutoReset    = rootView.findViewById(R.id.btn_dimmer_day_auto_reset);
+        btnGotoAutoBrightness    = rootView.findViewById(R.id.btn_goto_auto_brightness);
+        panelAutoBrightnessSchedules = rootView.findViewById(R.id.panel_auto_brightness_schedules);
+        btnAutoBrightnessGlobalToggle = rootView.findViewById(R.id.btn_auto_brightness_global_toggle);
+        containerAutoBrightnessSchedules = rootView.findViewById(R.id.container_auto_brightness_schedules);
+        btnAddAutoBrightnessSchedule = rootView.findViewById(R.id.btn_add_auto_brightness_schedule);
+        btnBackFromAutoBrightness = rootView.findViewById(R.id.btn_back_from_auto_brightness);
+        panelAutoBrightnessRuleEditor = rootView.findViewById(R.id.panel_auto_brightness_rule_editor);
+        txtScheduleEditorTitle = rootView.findViewById(R.id.txt_schedule_editor_title);
+        btnScheduleRuleEnabled = rootView.findViewById(R.id.btn_schedule_rule_enabled);
+        btnSchedStartDec = rootView.findViewById(R.id.btn_sched_start_dec);
+        txtSchedStartTime = rootView.findViewById(R.id.txt_sched_start_time);
+        btnSchedStartInc = rootView.findViewById(R.id.btn_sched_start_inc);
+        btnSchedEndDec = rootView.findViewById(R.id.btn_sched_end_dec);
+        txtSchedEndTime = rootView.findViewById(R.id.txt_sched_end_time);
+        btnSchedEndInc = rootView.findViewById(R.id.btn_sched_end_inc);
+        btnSchedTargetMode = rootView.findViewById(R.id.btn_sched_target_mode);
+        rowSchedBrightnessPct = rootView.findViewById(R.id.row_sched_brightness_pct);
+        btnSchedPctDec = rootView.findViewById(R.id.btn_sched_pct_dec);
+        txtSchedPct = rootView.findViewById(R.id.txt_sched_pct);
+        btnSchedPctInc = rootView.findViewById(R.id.btn_sched_pct_inc);
+        btnSchedSave = rootView.findViewById(R.id.btn_sched_save);
+        btnSchedDelete = rootView.findViewById(R.id.btn_sched_delete);
+        btnSchedCancel = rootView.findViewById(R.id.btn_sched_cancel);
         btnGrayscaleDayAutoReset = rootView.findViewById(R.id.btn_grayscale_day_auto_reset);
         btnDayResetStartDec      = rootView.findViewById(R.id.btn_day_reset_start_dec);
         txtDayResetStart         = rootView.findViewById(R.id.txt_day_reset_start);
@@ -957,6 +999,20 @@ public class QuickMenuOverlay {
             if (action == KeyEvent.ACTION_DOWN) {
                 stopHoldRepeat();
                 if (openSubPanel != null) {
+                    if ("auto_brightness_rule_editor".equals(openSubPanel)) {
+                        openAutoBrightnessSchedulesPanel();
+                        return true;
+                    }
+                    if ("auto_brightness_schedules".equals(openSubPanel)) {
+                        closeSubPanels();
+                        buildMenu();
+                        if (panelBrightness != null) panelBrightness.setVisibility(View.VISIBLE);
+                        openSubPanel = "brightness_config";
+                        menuContainer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                        updateBrightnessConfigPanel();
+                        if (btnGotoAutoBrightness != null) btnGotoAutoBrightness.requestFocus();
+                        return true;
+                    }
                     closeSubPanels();
                     buildMenu();
                     return true;
@@ -1022,6 +1078,8 @@ public class QuickMenuOverlay {
             case "blue_light": return panelBlueLight;
             case "clock_config": return panelClockConfig;
             case "brightness_config": return panelBrightness;
+            case "auto_brightness_schedules": return panelAutoBrightnessSchedules;
+            case "auto_brightness_rule_editor": return panelAutoBrightnessRuleEditor;
             case "cycle_brightness_config": return panelCycleBrightness;
             case "quick_slider_config": return panelQuickBrightnessSlider;
             case "cine": return panelCine;
@@ -2066,15 +2124,158 @@ public class QuickMenuOverlay {
             });
         }
 
-        // Auto-Reset Diario al Encender (Dimmer Paso 1 & Grayscale a Color)
-        if (btnDimmerDayAutoReset != null) {
-            btnDimmerDayAutoReset.setOnClickListener(new View.OnClickListener() {
+        // Auto Brightness Schedules navigation & controls
+        if (btnGotoAutoBrightness != null) {
+            btnGotoAutoBrightness.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    boolean cur = getOverlayPrefs().getBoolean("dimmer_day_auto_reset_enabled", true);
-                    getOverlayPrefs().edit().putBoolean("dimmer_day_auto_reset_enabled", !cur).apply();
+                    openAutoBrightnessSchedulesPanel();
+                }
+            });
+        }
+        if (btnAutoBrightnessGlobalToggle != null) {
+            btnAutoBrightnessGlobalToggle.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    SharedPreferences prefs = getOverlayPrefs();
+                    boolean next = !AutoBrightnessSchedule.isGlobalEnabled(prefs);
+                    AutoBrightnessSchedule.setGlobalEnabled(prefs, next);
+                    if (next) {
+                        sendServiceAction("ACTION_CHECK_AUTO_BRIGHTNESS_SCHEDULES", null);
+                    }
+                    updateAutoBrightnessSchedulesPanel();
+                    btnAutoBrightnessGlobalToggle.requestFocus();
+                }
+            });
+        }
+        if (btnAddAutoBrightnessSchedule != null) {
+            btnAddAutoBrightnessSchedule.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openScheduleRuleEditor(null);
+                }
+            });
+        }
+        if (btnBackFromAutoBrightness != null) {
+            btnBackFromAutoBrightness.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    closeSubPanels();
+                    buildMenu();
+                    if (panelBrightness != null) panelBrightness.setVisibility(View.VISIBLE);
+                    openSubPanel = "brightness_config";
+                    menuContainer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
                     updateBrightnessConfigPanel();
-                    btnDimmerDayAutoReset.requestFocus();
+                    if (btnGotoAutoBrightness != null) btnGotoAutoBrightness.requestFocus();
+                }
+            });
+        }
+        if (btnScheduleRuleEnabled != null) {
+            btnScheduleRuleEnabled.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    editSchedEnabled = !editSchedEnabled;
+                    updateScheduleRuleEditor();
+                    btnScheduleRuleEnabled.requestFocus();
+                }
+            });
+        }
+        setupAutoRepeatStepButton(btnSchedStartDec, -1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                editSchedStartMin = AutoBrightnessSchedule.clampMinutes(editSchedStartMin + step);
+                updateScheduleRuleEditor();
+            }
+        });
+        setupAutoRepeatStepButton(btnSchedStartInc, 1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                editSchedStartMin = AutoBrightnessSchedule.clampMinutes(editSchedStartMin + step);
+                updateScheduleRuleEditor();
+            }
+        });
+        setupAutoRepeatStepButton(btnSchedEndDec, -1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                editSchedEndMin = AutoBrightnessSchedule.clampMinutes(editSchedEndMin + step);
+                updateScheduleRuleEditor();
+            }
+        });
+        setupAutoRepeatStepButton(btnSchedEndInc, 1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                editSchedEndMin = AutoBrightnessSchedule.clampMinutes(editSchedEndMin + step);
+                updateScheduleRuleEditor();
+            }
+        });
+        if (btnSchedTargetMode != null) {
+            btnSchedTargetMode.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    editSchedUseFirstLevel = !editSchedUseFirstLevel;
+                    updateScheduleRuleEditor();
+                    btnSchedTargetMode.requestFocus();
+                }
+            });
+        }
+        setupAutoRepeatStepButton(btnSchedPctDec, -1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                editSchedPct = AutoBrightnessSchedule.clampPct(editSchedPct + step);
+                updateScheduleRuleEditor();
+            }
+        });
+        setupAutoRepeatStepButton(btnSchedPctInc, 1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                editSchedPct = AutoBrightnessSchedule.clampPct(editSchedPct + step);
+                updateScheduleRuleEditor();
+            }
+        });
+        if (btnSchedSave != null) {
+            btnSchedSave.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    SharedPreferences prefs = getOverlayPrefs();
+                    java.util.List<AutoBrightnessSchedule> list = AutoBrightnessSchedule.loadSchedules(prefs);
+                    if (editingScheduleId == null) {
+                        list.add(new AutoBrightnessSchedule(null, editSchedEnabled, editSchedStartMin, editSchedEndMin, editSchedUseFirstLevel, editSchedPct, ""));
+                    } else {
+                        for (AutoBrightnessSchedule s : list) {
+                            if (editingScheduleId.equals(s.id)) {
+                                s.enabled = editSchedEnabled;
+                                s.startMinutes = editSchedStartMin;
+                                s.endMinutes = editSchedEndMin;
+                                s.useFirstLevel = editSchedUseFirstLevel;
+                                s.brightnessPct = editSchedPct;
+                                s.lastTriggeredPeriod = "";
+                                break;
+                            }
+                        }
+                    }
+                    AutoBrightnessSchedule.saveSchedules(prefs, list);
+                    sendServiceAction("ACTION_CHECK_AUTO_BRIGHTNESS_SCHEDULES", null);
+                    openAutoBrightnessSchedulesPanel();
+                }
+            });
+        }
+        if (btnSchedDelete != null) {
+            btnSchedDelete.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (editingScheduleId != null) {
+                        SharedPreferences prefs = getOverlayPrefs();
+                        java.util.List<AutoBrightnessSchedule> list = AutoBrightnessSchedule.loadSchedules(prefs);
+                        for (int i = list.size() - 1; i >= 0; i--) {
+                            if (editingScheduleId.equals(list.get(i).id)) {
+                                list.remove(i);
+                            }
+                        }
+                        AutoBrightnessSchedule.saveSchedules(prefs, list);
+                    }
+                    openAutoBrightnessSchedulesPanel();
+                }
+            });
+        }
+        if (btnSchedCancel != null) {
+            btnSchedCancel.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openAutoBrightnessSchedulesPanel();
                 }
             });
         }
@@ -3885,6 +4086,8 @@ public class QuickMenuOverlay {
         if (panelCine != null) panelCine.setVisibility(View.GONE);
         if (panelBlueLight != null) panelBlueLight.setVisibility(View.GONE);
         if (panelBrightness != null) panelBrightness.setVisibility(View.GONE);
+        if (panelAutoBrightnessSchedules != null) panelAutoBrightnessSchedules.setVisibility(View.GONE);
+        if (panelAutoBrightnessRuleEditor != null) panelAutoBrightnessRuleEditor.setVisibility(View.GONE);
         if (panelButtonConfig != null) panelButtonConfig.setVisibility(View.GONE);
         if (panelClockConfig != null) panelClockConfig.setVisibility(View.GONE);
         if (panelCycleBrightness != null) panelCycleBrightness.setVisibility(View.GONE);
@@ -5339,6 +5542,171 @@ public class QuickMenuOverlay {
         updateQuickSliderConfigPanel();
     }
 
+    private void openAutoBrightnessSchedulesPanel() {
+        closeSubPanels();
+        buildMenu();
+        if (panelAutoBrightnessSchedules != null) panelAutoBrightnessSchedules.setVisibility(View.VISIBLE);
+        openSubPanel = "auto_brightness_schedules";
+        menuContainer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        updateAutoBrightnessSchedulesPanel();
+        if (btnAutoBrightnessGlobalToggle != null) btnAutoBrightnessGlobalToggle.requestFocus();
+    }
+
+    private void updateAutoBrightnessSchedulesPanel() {
+        final SharedPreferences prefs = getOverlayPrefs();
+        boolean globalOn = AutoBrightnessSchedule.isGlobalEnabled(prefs);
+        if (btnAutoBrightnessGlobalToggle != null) {
+            btnAutoBrightnessGlobalToggle.setText(I18n.get(context, globalOn ? R.string.auto_brightness_global_on : R.string.auto_brightness_global_off));
+            btnAutoBrightnessGlobalToggle.setTextColor(globalOn ? 0xFF81C784 : 0xFFE57373);
+        }
+        if (containerAutoBrightnessSchedules == null) return;
+        containerAutoBrightnessSchedules.removeAllViews();
+
+        final java.util.List<AutoBrightnessSchedule> list = AutoBrightnessSchedule.loadSchedules(prefs);
+        float d = context.getResources().getDisplayMetrics().density;
+
+        if (list.isEmpty()) {
+            TextView emptyTv = new TextView(context);
+            emptyTv.setText(I18n.get(context, R.string.auto_brightness_empty));
+            emptyTv.setTextColor(0xFF999999);
+            emptyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            emptyTv.setPadding(Math.round(8 * d), Math.round(8 * d), Math.round(8 * d), Math.round(8 * d));
+            containerAutoBrightnessSchedules.addView(emptyTv);
+            return;
+        }
+
+        for (int i = 0; i < list.size(); i++) {
+            final AutoBrightnessSchedule rule = list.get(i);
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = Math.round(4 * d);
+            row.setLayoutParams(rowLp);
+
+            final TextView btnToggle = new TextView(context);
+            btnToggle.setText(rule.enabled ? "ON" : "OFF");
+            btnToggle.setTextColor(rule.enabled ? 0xFF81C784 : 0xFFE57373);
+            btnToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            btnToggle.setGravity(Gravity.CENTER);
+            btnToggle.setBackgroundResource(R.drawable.card_background);
+            btnToggle.setFocusable(true);
+            btnToggle.setClickable(true);
+            LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(Math.round(46 * d), Math.round(38 * d));
+            toggleLp.rightMargin = Math.round(4 * d);
+            btnToggle.setLayoutParams(toggleLp);
+            btnToggle.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    rule.enabled = !rule.enabled;
+                    if (rule.enabled) rule.lastTriggeredPeriod = "";
+                    AutoBrightnessSchedule.saveSchedules(prefs, list);
+                    if (rule.enabled) sendServiceAction("ACTION_CHECK_AUTO_BRIGHTNESS_SCHEDULES", null);
+                    updateAutoBrightnessSchedulesPanel();
+                    if (containerAutoBrightnessSchedules.getChildCount() > 0) {
+                        btnToggle.requestFocus();
+                    }
+                }
+            });
+            row.addView(btnToggle);
+
+            String targetLabel = rule.useFirstLevel
+                    ? I18n.get(context, R.string.schedule_level_1_short)
+                    : (rule.brightnessPct + "%");
+            String summary = AutoBrightnessSchedule.formatTime(rule.startMinutes) + "–" + AutoBrightnessSchedule.formatTime(rule.endMinutes) + "  →  " + targetLabel;
+            TextView btnEdit = new TextView(context);
+            btnEdit.setText(summary);
+            btnEdit.setTextColor((globalOn && rule.enabled) ? 0xFFFFFFFF : 0xFF888888);
+            btnEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            btnEdit.setGravity(Gravity.CENTER_VERTICAL);
+            btnEdit.setPadding(Math.round(10 * d), 0, Math.round(10 * d), 0);
+            btnEdit.setBackgroundResource(R.drawable.card_background);
+            btnEdit.setFocusable(true);
+            btnEdit.setClickable(true);
+            LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(0, Math.round(38 * d), 1.0f);
+            editLp.rightMargin = Math.round(4 * d);
+            btnEdit.setLayoutParams(editLp);
+            btnEdit.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openScheduleRuleEditor(rule);
+                }
+            });
+            row.addView(btnEdit);
+
+            TextView btnDel = new TextView(context);
+            btnDel.setText("🗑");
+            btnDel.setTextColor(0xFFEF5350);
+            btnDel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            btnDel.setGravity(Gravity.CENTER);
+            btnDel.setBackgroundResource(R.drawable.card_background);
+            btnDel.setFocusable(true);
+            btnDel.setClickable(true);
+            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(Math.round(38 * d), Math.round(38 * d));
+            btnDel.setLayoutParams(delLp);
+            btnDel.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    list.remove(rule);
+                    AutoBrightnessSchedule.saveSchedules(prefs, list);
+                    updateAutoBrightnessSchedulesPanel();
+                    if (btnAddAutoBrightnessSchedule != null) btnAddAutoBrightnessSchedule.requestFocus();
+                }
+            });
+            row.addView(btnDel);
+
+            containerAutoBrightnessSchedules.addView(row);
+        }
+    }
+
+    private void openScheduleRuleEditor(AutoBrightnessSchedule rule) {
+        closeSubPanels();
+        buildMenu();
+        if (rule == null) {
+            editingScheduleId = null;
+            editSchedEnabled = true;
+            editSchedStartMin = 21 * 60;
+            editSchedEndMin = 23 * 60 + 59;
+            editSchedUseFirstLevel = false;
+            editSchedPct = 80;
+        } else {
+            editingScheduleId = rule.id;
+            editSchedEnabled = rule.enabled;
+            editSchedStartMin = rule.startMinutes;
+            editSchedEndMin = rule.endMinutes;
+            editSchedUseFirstLevel = rule.useFirstLevel;
+            editSchedPct = rule.brightnessPct;
+        }
+        if (panelAutoBrightnessRuleEditor != null) panelAutoBrightnessRuleEditor.setVisibility(View.VISIBLE);
+        openSubPanel = "auto_brightness_rule_editor";
+        menuContainer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        updateScheduleRuleEditor();
+        if (btnScheduleRuleEnabled != null) btnScheduleRuleEnabled.requestFocus();
+    }
+
+    private void updateScheduleRuleEditor() {
+        if (txtScheduleEditorTitle != null) {
+            txtScheduleEditorTitle.setText(I18n.get(context, editingScheduleId == null ? R.string.panel_title_schedule_new : R.string.panel_title_schedule_editor));
+        }
+        if (btnScheduleRuleEnabled != null) {
+            btnScheduleRuleEnabled.setText(I18n.get(context, editSchedEnabled ? R.string.row_schedule_enabled_on : R.string.row_schedule_enabled_off));
+            btnScheduleRuleEnabled.setTextColor(editSchedEnabled ? 0xFF81C784 : 0xFFE57373);
+        }
+        if (txtSchedStartTime != null) txtSchedStartTime.setText(AutoBrightnessSchedule.formatTime(editSchedStartMin));
+        if (txtSchedEndTime != null) txtSchedEndTime.setText(AutoBrightnessSchedule.formatTime(editSchedEndMin));
+        if (btnSchedTargetMode != null) {
+            btnSchedTargetMode.setText(I18n.get(context, editSchedUseFirstLevel ? R.string.row_schedule_mode_first_level : R.string.row_schedule_mode_custom_pct));
+        }
+        if (rowSchedBrightnessPct != null) {
+            rowSchedBrightnessPct.setVisibility(editSchedUseFirstLevel ? View.GONE : View.VISIBLE);
+        }
+        if (txtSchedPct != null) txtSchedPct.setText(editSchedPct + "%");
+        if (btnSchedDelete != null) {
+            btnSchedDelete.setVisibility(editingScheduleId == null ? View.GONE : View.VISIBLE);
+        }
+    }
+
     private void updateBrightnessConfigPanel() {
         updateBrightnessConfigPanel(-1);
     }
@@ -5358,11 +5726,6 @@ public class QuickMenuOverlay {
             btnApplyBrightness.setText(active ? "[ " + I18n.get(context, R.string.status_disabled) + " Dimmer ]" : "[ " + I18n.get(context, R.string.status_enabled) + " Dimmer ]");
         }
 
-        boolean dimmerAutoReset = prefs.getBoolean("dimmer_day_auto_reset_enabled", true);
-        if (btnDimmerDayAutoReset != null) {
-            btnDimmerDayAutoReset.setText(I18n.get(context, R.string.dimmer_autoreset_step1, dimmerAutoReset ? "[" + I18n.get(context, R.string.status_enabled) + "]" : "[" + I18n.get(context, R.string.status_disabled) + "]"));
-            btnDimmerDayAutoReset.setTextColor(dimmerAutoReset ? 0xFF81C784 : 0xFFE57373);
-        }
 
         boolean grayscaleAutoReset = prefs.getBoolean("grayscale_day_auto_reset_enabled", true);
         if (btnGrayscaleDayAutoReset != null) {

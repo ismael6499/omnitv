@@ -561,7 +561,27 @@
     <string name="btn_goto_hud">👁️ Configurar Cartel OSD (HUD)</string>
     <string name="btn_goto_slider">🎚️ Configurar Slider Rápido</string>
     <string name="btn_add_level">➕ Agregar Nivel</string>
+    <string name="btn_goto_auto_brightness">⏰ Brillos Automáticos por Hora</string>
     <string name="btn_daily_autoreset">Auto-Reset Diario al Encender:</string>
+
+    <!-- Auto Brightness Schedules Subpanel -->
+    <string name="panel_title_auto_brightness">Brillos Automáticos por Hora</string>
+    <string name="auto_brightness_global_on">Brillos Automáticos:  [ON]</string>
+    <string name="auto_brightness_global_off">Brillos Automáticos:  [OFF]</string>
+    <string name="btn_add_schedule">➕ Agregar Horario</string>
+    <string name="btn_back_to_brightness">← Volver a Brillo</string>
+    <string name="panel_title_schedule_editor">Editar Horario de Brillo</string>
+    <string name="panel_title_schedule_new">Nuevo Horario de Brillo</string>
+    <string name="row_schedule_enabled_on">Estado de Regla:  [ON]</string>
+    <string name="row_schedule_enabled_off">Estado de Regla:  [OFF]</string>
+    <string name="row_schedule_mode_first_level">Objetivo:  [Usar Nivel 1 del Ciclo]</string>
+    <string name="row_schedule_mode_custom_pct">Objetivo:  [Porcentaje %]</string>
+    <string name="row_schedule_brightness_pct">   Brillo %:</string>
+    <string name="btn_save_schedule">✓ Guardar Horario</string>
+    <string name="btn_delete_schedule">🗑 Eliminar Horario</string>
+    <string name="btn_cancel_back">← Volver</string>
+    <string name="schedule_level_1_short">Nivel 1</string>
+    <string name="auto_brightness_empty">No hay horarios configurados. Agregá uno abajo.</string>
 
     <!-- Mindful Delay Subpanel -->
     <string name="row_mindful_min">   Minutos de Espera:</string>

@@ -561,7 +561,27 @@
     <string name="btn_goto_hud">👁️ Configure OSD HUD</string>
     <string name="btn_goto_slider">🎚️ Configure Quick Slider</string>
     <string name="btn_add_level">➕ Add Level</string>
+    <string name="btn_goto_auto_brightness">⏰ Auto Brightness Schedules</string>
     <string name="btn_daily_autoreset">Daily Screen-On Auto-Reset:</string>
+
+    <!-- Auto Brightness Schedules Subpanel -->
+    <string name="panel_title_auto_brightness">Auto Brightness Schedules</string>
+    <string name="auto_brightness_global_on">Global Auto Brightness:  [ON]</string>
+    <string name="auto_brightness_global_off">Global Auto Brightness:  [OFF]</string>
+    <string name="btn_add_schedule">➕ Add Schedule</string>
+    <string name="btn_back_to_brightness">← Back to Brightness</string>
+    <string name="panel_title_schedule_editor">Edit Brightness Schedule</string>
+    <string name="panel_title_schedule_new">New Brightness Schedule</string>
+    <string name="row_schedule_enabled_on">Rule Status:  [ON]</string>
+    <string name="row_schedule_enabled_off">Rule Status:  [OFF]</string>
+    <string name="row_schedule_mode_first_level">Target:  [Use Cycle Level 1]</string>
+    <string name="row_schedule_mode_custom_pct">Target:  [Custom %]</string>
+    <string name="row_schedule_brightness_pct">   Brightness %:</string>
+    <string name="btn_save_schedule">✓ Save Schedule</string>
+    <string name="btn_delete_schedule">🗑 Delete Schedule</string>
+    <string name="btn_cancel_back">← Back</string>
+    <string name="schedule_level_1_short">Level 1</string>
+    <string name="auto_brightness_empty">No schedules configured. Add one below.</string>
 
     <!-- Mindful Delay Subpanel -->
     <string name="row_mindful_min">   Wait Minutes:</string>

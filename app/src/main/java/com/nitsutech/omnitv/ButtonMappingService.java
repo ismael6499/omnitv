@@ -228,6 +228,7 @@ public class ButtonMappingService extends AccessibilityService {
         @Override
         public void run() {
             checkAndApplyNightSchedule();
+            checkAutoBrightnessSchedules();
             handler.postDelayed(this, 60000);
         }
     };
@@ -1296,6 +1297,7 @@ public class ButtonMappingService extends AccessibilityService {
         Log.d(TAG, "handleAction: " + action);
         switch (action) {
             case "ACTION_CHECK_DAYTIME_RESET": checkDaytimeDimmerReset(); break;
+            case "ACTION_CHECK_AUTO_BRIGHTNESS_SCHEDULES": checkAutoBrightnessSchedules(); break;
             case "ACTION_SHOW_BLACK_SCREEN": showBlackScreen(); break;
             case "ACTION_TOGGLE_GRAYSCALE": ToggleUtils.toggleGrayscale(getApplicationContext()); break;
             case "ACTION_TOGGLE_BLUE_LIGHT": toggleBlueLight(); break;
@@ -4180,7 +4182,42 @@ public class ButtonMappingService extends AccessibilityService {
 
     // ── Daytime Auto-Reset (Dimmer Step 1 & Grayscale to Color) ──────────────
 
+    private void checkAutoBrightnessSchedules() {
+        try {
+            SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+            if (!AutoBrightnessSchedule.isGlobalEnabled(prefs)) return;
+
+            java.util.List<AutoBrightnessSchedule> schedules = AutoBrightnessSchedule.loadSchedules(prefs);
+            if (schedules.isEmpty()) return;
+
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            boolean changed = false;
+            Integer targetToApply = null;
+
+            for (AutoBrightnessSchedule rule : schedules) {
+                if (!rule.enabled) continue;
+                String periodKey = rule.getActivePeriodKey(cal);
+                if (periodKey != null && !periodKey.equals(rule.lastTriggeredPeriod)) {
+                    rule.lastTriggeredPeriod = periodKey;
+                    targetToApply = rule.resolveTargetPct(prefs);
+                    changed = true;
+                }
+            }
+
+            if (changed) {
+                AutoBrightnessSchedule.saveSchedules(prefs, schedules);
+            }
+            if (targetToApply != null) {
+                Log.d(TAG, "Auto-brightness schedule triggered -> setting dimmer to " + targetToApply + "%");
+                setDimmerBrightness(targetToApply);
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error in checkAutoBrightnessSchedules", e);
+        }
+    }
+
     private void checkDaytimeDimmerReset() {
+        checkAutoBrightnessSchedules();
         try {
             SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
             java.util.Calendar cal = java.util.Calendar.getInstance();
@@ -4199,45 +4236,6 @@ public class ButtonMappingService extends AccessibilityService {
             if (!inRange) return;
 
             String todayStr = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
-
-            // 1. Dimmer auto-reset to step 1
-            boolean dimmerResetEnabled = prefs.getBoolean("dimmer_day_auto_reset_enabled", true);
-            if (dimmerResetEnabled) {
-                String lastResetDate = prefs.getString("dimmer_day_auto_reset_date", "");
-                if (!todayStr.equals(lastResetDate)) {
-                    String levelsStr = prefs.getString("brightness_levels_list", "80,50,20");
-                    String[] parts = levelsStr.split(",");
-                    if (parts.length > 0) {
-                        int firstLevel = 100;
-                        try {
-                            firstLevel = Integer.parseInt(parts[0].trim());
-                        } catch (Exception ignored) {
-                            firstLevel = 100;
-                        }
-
-                        int curPct = prefs.getInt("dimmer_brightness_pct", 50);
-                        if (curPct != firstLevel) {
-                            Log.d(TAG, "Daytime dimmer auto-reset triggered (" + todayStr + ") at " + hour + "h: Resetting dimmer from " + curPct + "% to step 1 (" + firstLevel + "%).");
-                            prefs.edit()
-                                    .putString("dimmer_day_auto_reset_date", todayStr)
-                                    .putInt("dimmer_brightness_pct", firstLevel)
-                                    .putFloat("dimmer_brightness_pct_float", (float) firstLevel)
-                                    .apply();
-
-                            if (isDimmerActive && dimmerOverlayView != null) {
-                                int alphaVal = (int) ((100 - firstLevel) * 2.55);
-                                dimmerOverlayView.setBackgroundColor(Color.argb(alphaVal, 0, 0, 0));
-                            }
-                        } else {
-                            prefs.edit()
-                                    .putString("dimmer_day_auto_reset_date", todayStr)
-                                    .putFloat("dimmer_brightness_pct_float", (float) firstLevel)
-                                    .apply();
-                        }
-                    }
-                }
-            }
-
             // 2. Grayscale auto-reset to color
             boolean grayscaleResetEnabled = prefs.getBoolean("grayscale_day_auto_reset_enabled", true);
             if (grayscaleResetEnabled) {

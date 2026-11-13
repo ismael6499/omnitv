@@ -134,6 +134,18 @@
                         android:gravity="center"
                         android:focusable="true"
                         android:clickable="true"
+                        android:layout_marginBottom="4dp" />
+
+                    <TextView android:id="@+id/btn_goto_auto_brightness"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:background="@drawable/card_background"
+                        android:text="@string/btn_goto_auto_brightness"
+                        android:textColor="#FFD54F"
+                        android:textSize="13sp"
+                        android:gravity="center"
+                        android:focusable="true"
+                        android:clickable="true"
                         android:layout_marginBottom="8dp" />
 
                     <!-- Auto-Reset Diario al Encender -->
@@ -147,17 +159,6 @@
                         android:layout_marginBottom="6dp"
                         android:paddingStart="4dp" />
 
-                    <TextView android:id="@+id/btn_dimmer_day_auto_reset"
-                        android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:background="@drawable/card_background"
-                        android:textColor="#CCCCCC"
-                        android:textSize="14sp"
-                        android:gravity="center_vertical"
-                        android:paddingStart="12dp"
-                        android:focusable="true"
-                        android:clickable="true"
-                        android:layout_marginBottom="4dp" />
 
                     <TextView android:id="@+id/btn_grayscale_day_auto_reset"
                         android:layout_width="match_parent"
@@ -258,6 +259,231 @@
                     </LinearLayout>
 
                     <TextView android:id="@+id/btn_apply_brightness" android:layout_width="match_parent" android:layout_height="44dp" android:background="@drawable/card_background" android:textColor="#4CAF50" android:textSize="14sp" android:textStyle="bold" android:gravity="center" android:focusable="true" android:clickable="true" />
+                </LinearLayout>
+            </com.nitsutech.omnitv.MaxHeightScrollView>
+        </LinearLayout>
+
+        <!-- Auto Brightness Schedules sub-panel -->
+        <LinearLayout android:id="@+id/panel_auto_brightness_schedules" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical"
+            android:background="#252830" android:paddingStart="16dp" android:paddingEnd="16dp"
+            android:paddingTop="10dp" android:paddingBottom="10dp" android:visibility="gone">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="@string/panel_title_auto_brightness" android:textColor="#AAAAAA" android:textSize="13sp"
+                android:layout_marginBottom="8dp" android:paddingStart="4dp" />
+
+            <TextView android:id="@+id/btn_auto_brightness_global_toggle"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:background="@drawable/card_background"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:focusable="true"
+                android:clickable="true"
+                android:layout_marginBottom="8dp" />
+
+            <com.nitsutech.omnitv.MaxHeightScrollView
+                android:id="@+id/scroll_auto_brightness_schedules"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fadeScrollbars="false"
+                android:scrollbars="vertical"
+                android:layout_marginBottom="8dp">
+                <LinearLayout android:id="@+id/container_auto_brightness_schedules"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </com.nitsutech.omnitv.MaxHeightScrollView>
+
+            <TextView android:id="@+id/btn_add_auto_brightness_schedule"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:background="@drawable/card_background"
+                android:text="@string/btn_add_schedule"
+                android:textColor="#4CAF50"
+                android:textSize="14sp"
+                android:gravity="center"
+                android:focusable="true"
+                android:clickable="true"
+                android:layout_marginBottom="6dp" />
+
+            <TextView android:id="@+id/btn_back_from_auto_brightness"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:background="@drawable/card_background"
+                android:text="@string/btn_back_to_brightness"
+                android:textColor="#CCCCCC"
+                android:textSize="13sp"
+                android:gravity="center"
+                android:focusable="true"
+                android:clickable="true" />
+        </LinearLayout>
+
+        <!-- Auto Brightness Schedule Rule Editor sub-panel -->
+        <LinearLayout android:id="@+id/panel_auto_brightness_rule_editor" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical"
+            android:background="#252830" android:paddingStart="16dp" android:paddingEnd="16dp"
+            android:paddingTop="10dp" android:paddingBottom="10dp" android:visibility="gone">
+            <TextView android:id="@+id/txt_schedule_editor_title"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="@string/panel_title_schedule_editor" android:textColor="#AAAAAA" android:textSize="13sp"
+                android:layout_marginBottom="8dp" android:paddingStart="4dp" />
+
+            <com.nitsutech.omnitv.MaxHeightScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fadeScrollbars="false"
+                android:scrollbars="vertical">
+                <LinearLayout android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView android:id="@+id/btn_schedule_rule_enabled"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:background="@drawable/card_background"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="12dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:layout_marginBottom="8dp" />
+
+                    <LinearLayout android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginBottom="6dp">
+                        <TextView android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/row_start_time"
+                            android:textColor="#CCCCCC"
+                            android:textSize="14sp"
+                            android:paddingStart="4dp" />
+                        <TextView android:id="@+id/btn_sched_start_dec"
+                            android:layout_width="36dp" android:layout_height="36dp"
+                            android:background="@drawable/card_background"
+                            android:text="-" android:textColor="#FFFFFF" android:textSize="18sp"
+                            android:gravity="center" android:focusable="true" android:clickable="true" />
+                        <TextView android:id="@+id/txt_sched_start_time"
+                            android:layout_width="64dp" android:layout_height="wrap_content"
+                            android:text="08:00" android:textColor="#FFFFFF" android:textSize="14sp"
+                            android:gravity="center" />
+                        <TextView android:id="@+id/btn_sched_start_inc"
+                            android:layout_width="36dp" android:layout_height="36dp"
+                            android:background="@drawable/card_background"
+                            android:text="+" android:textColor="#FFFFFF" android:textSize="18sp"
+                            android:gravity="center" android:focusable="true" android:clickable="true" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginBottom="8dp">
+                        <TextView android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/row_end_time"
+                            android:textColor="#CCCCCC"
+                            android:textSize="14sp"
+                            android:paddingStart="4dp" />
+                        <TextView android:id="@+id/btn_sched_end_dec"
+                            android:layout_width="36dp" android:layout_height="36dp"
+                            android:background="@drawable/card_background"
+                            android:text="-" android:textColor="#FFFFFF" android:textSize="18sp"
+                            android:gravity="center" android:focusable="true" android:clickable="true" />
+                        <TextView android:id="@+id/txt_sched_end_time"
+                            android:layout_width="64dp" android:layout_height="wrap_content"
+                            android:text="19:00" android:textColor="#FFFFFF" android:textSize="14sp"
+                            android:gravity="center" />
+                        <TextView android:id="@+id/btn_sched_end_inc"
+                            android:layout_width="36dp" android:layout_height="36dp"
+                            android:background="@drawable/card_background"
+                            android:text="+" android:textColor="#FFFFFF" android:textSize="18sp"
+                            android:gravity="center" android:focusable="true" android:clickable="true" />
+                    </LinearLayout>
+
+                    <TextView android:id="@+id/btn_sched_target_mode"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:background="@drawable/card_background"
+                        android:textColor="#81D4FA"
+                        android:textSize="14sp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="12dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:layout_marginBottom="6dp" />
+
+                    <LinearLayout android:id="@+id/row_sched_brightness_pct"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginBottom="10dp">
+                        <TextView android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/row_schedule_brightness_pct"
+                            android:textColor="#CCCCCC"
+                            android:textSize="14sp"
+                            android:paddingStart="4dp" />
+                        <TextView android:id="@+id/btn_sched_pct_dec"
+                            android:layout_width="36dp" android:layout_height="36dp"
+                            android:background="@drawable/card_background"
+                            android:text="-" android:textColor="#FFFFFF" android:textSize="18sp"
+                            android:gravity="center" android:focusable="true" android:clickable="true" />
+                        <TextView android:id="@+id/txt_sched_pct"
+                            android:layout_width="64dp" android:layout_height="wrap_content"
+                            android:text="80%" android:textColor="#FFFFFF" android:textSize="14sp"
+                            android:gravity="center" />
+                        <TextView android:id="@+id/btn_sched_pct_inc"
+                            android:layout_width="36dp" android:layout_height="36dp"
+                            android:background="@drawable/card_background"
+                            android:text="+" android:textColor="#FFFFFF" android:textSize="18sp"
+                            android:gravity="center" android:focusable="true" android:clickable="true" />
+                    </LinearLayout>
+
+                    <TextView android:id="@+id/btn_sched_save"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:background="@drawable/card_background"
+                        android:text="@string/btn_save_schedule"
+                        android:textColor="#4CAF50"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:gravity="center"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:layout_marginBottom="6dp" />
+
+                    <TextView android:id="@+id/btn_sched_delete"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:background="@drawable/card_background"
+                        android:text="@string/btn_delete_schedule"
+                        android:textColor="#EF5350"
+                        android:textSize="14sp"
+                        android:gravity="center"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:layout_marginBottom="6dp" />
+
+                    <TextView android:id="@+id/btn_sched_cancel"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:background="@drawable/card_background"
+                        android:text="@string/btn_cancel_back"
+                        android:textColor="#CCCCCC"
+                        android:textSize="13sp"
+                        android:gravity="center"
+                        android:focusable="true"
+                        android:clickable="true" />
                 </LinearLayout>
             </com.nitsutech.omnitv.MaxHeightScrollView>
         </LinearLayout>
