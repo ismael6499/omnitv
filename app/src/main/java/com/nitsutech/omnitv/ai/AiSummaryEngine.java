@@ -367,27 +367,54 @@ public class AiSummaryEngine {
         return true;
     }
 
+    private static int parseFamilyVersionScore(String lowerName, String prefix) {
+        if (lowerName == null || !lowerName.startsWith(prefix)) return -1;
+        String rest = lowerName.substring(prefix.length());
+        int i = 0;
+        while (i < rest.length() && Character.isDigit(rest.charAt(i))) i++;
+        if (i == 0) return -1;
+        int major = Integer.parseInt(rest.substring(0, i));
+        int minor = 0;
+        if (i < rest.length() && rest.charAt(i) == '.') {
+            int j = i + 1;
+            while (j < rest.length() && Character.isDigit(rest.charAt(j))) j++;
+            if (j > i + 1) {
+                minor = Integer.parseInt(rest.substring(i + 1, j));
+            }
+        }
+        return major * 100 + Math.min(99, minor);
+    }
+
+    public static boolean supportsGeminiVision(String name) {
+        if (name == null) return false;
+        String lower = name.trim().toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("gemini-")) return true;
+        return parseFamilyVersionScore(lower, "gemma-") >= 300;
+    }
+
     private static int getGeminiModelSortRank(String name) {
         String lower = name.toLowerCase(java.util.Locale.ROOT);
-        if (lower.equals("gemini-4-hydrogen")) return 0;
-        if (lower.equals("gemini-4-neon")) return 1;
-        if (lower.equals("gemini-4-carbon")) return 2;
-        if (lower.equals("gemini-4-argon")) return 3;
-        if (lower.startsWith("gemini-4")) return 4;
-        if (lower.startsWith("gemini-3.8")) return 10;
-        if (lower.startsWith("gemini-3.7")) return 11;
-        if (lower.startsWith("gemini-3.6")) return 12;
-        if (lower.startsWith("gemini-3.5-flash-lite")) return 13;
-        if (lower.startsWith("gemini-3.5")) return 14;
-        if (lower.startsWith("gemini-3.1-flash-lite")) return 15;
-        if (lower.startsWith("gemini-3.1")) return 16;
-        if (lower.startsWith("gemini-3")) return 17;
-        if (lower.startsWith("gemini-2.5-flash-lite")) return 20;
-        if (lower.startsWith("gemini-2.5-flash")) return 21;
-        if (lower.startsWith("gemini-2.5")) return 22;
-        if (lower.contains("-latest")) return 30;
-        if (lower.startsWith("gemini-")) return 40;
-        return 50;
+        if (lower.startsWith("gemini-")) {
+            int ver = parseFamilyVersionScore(lower, "gemini-");
+            if (ver > 0) {
+                int subTier;
+                if (lower.contains("hydrogen")) subTier = 0;
+                else if (lower.contains("neon")) subTier = 1;
+                else if (lower.contains("carbon")) subTier = 2;
+                else if (lower.contains("argon")) subTier = 3;
+                else if (lower.contains("flash-lite")) subTier = 4;
+                else if (lower.contains("flash")) subTier = 5;
+                else if (lower.contains("pro")) subTier = 6;
+                else subTier = 7;
+                return (100000 - ver * 10) + subTier;
+            }
+            return 100000 + (lower.contains("-latest") ? 0 : 10);
+        }
+        if (lower.startsWith("gemma-")) {
+            int ver = parseFamilyVersionScore(lower, "gemma-");
+            return 200000 - Math.max(0, ver);
+        }
+        return 300000;
     }
 
     /** Configures fast low-latency thinking settings compatible with each Gemini generation. */
@@ -395,7 +422,8 @@ public class AiSummaryEngine {
         if (genConfig == null || model == null) return;
         String lower = model.trim().toLowerCase(java.util.Locale.ROOT);
         try {
-            if (lower.startsWith("gemini-4") || lower.startsWith("gemini-3")) {
+            int ver = parseFamilyVersionScore(lower, "gemini-");
+            if (ver >= 300) {
                 String level = lower.startsWith("gemini-3.5-flash-lite") ? "minimal" : "low";
                 genConfig.put("thinkingConfig", new JSONObject().put("thinkingLevel", level));
             } else if (lower.equals("gemini-2.5-flash") || lower.equals("gemini-2.5-flash-lite")) {
@@ -424,24 +452,34 @@ public class AiSummaryEngine {
 
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
-                String endpoint = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=" + apiKey;
-                URL url = new URL(endpoint);
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(12000);
+                List<String> validModels = new ArrayList<>();
+                String pageToken = null;
+                for (int page = 0; page < 5; page++) {
+                    String endpoint = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key="
+                            + java.net.URLEncoder.encode(apiKey, "UTF-8");
+                    if (pageToken != null && !pageToken.isEmpty()) {
+                        endpoint += "&pageToken=" + java.net.URLEncoder.encode(pageToken, "UTF-8");
+                    }
+                    URL url = new URL(endpoint);
+                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(12000);
 
-                if (conn.getResponseCode() == 200) {
+                    if (conn.getResponseCode() != 200) {
+                        conn.disconnect();
+                        break;
+                    }
                     BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
                     StringBuilder sb = new StringBuilder();
                     String line;
                     while ((line = reader.readLine()) != null) sb.append(line);
                     reader.close();
+                    conn.disconnect();
 
                     JSONObject obj = new JSONObject(sb.toString());
                     JSONArray models = obj.optJSONArray("models");
                     if (models != null) {
-                        List<String> validModels = new ArrayList<>();
                         for (int i = 0; i < models.length(); i++) {
                             JSONObject m = models.getJSONObject(i);
                             String name = m.optString("name", "");
@@ -460,22 +498,24 @@ public class AiSummaryEngine {
                                 validModels.add(name);
                             }
                         }
-
-                        if (!validModels.isEmpty()) {
-                            validModels.sort((a, b) -> {
-                                int cmp = Integer.compare(getGeminiModelSortRank(a), getGeminiModelSortRank(b));
-                                return cmp != 0 ? cmp : a.compareTo(b);
-                            });
-
-                            StringBuilder cacheSb = new StringBuilder();
-                            for (int i = 0; i < validModels.size(); i++) {
-                                if (i > 0) cacheSb.append(",");
-                                cacheSb.append(validModels.get(i));
-                            }
-                            prefs.edit().putString(KEY_CACHED_GEMINI_MODELS, cacheSb.toString()).apply();
-                            Log.d(TAG, "Cached " + validModels.size() + " live Gemini models from API");
-                        }
                     }
+                    pageToken = obj.optString("nextPageToken", "").trim();
+                    if (pageToken.isEmpty()) break;
+                }
+
+                if (!validModels.isEmpty()) {
+                    validModels.sort((a, b) -> {
+                        int cmp = Integer.compare(getGeminiModelSortRank(a), getGeminiModelSortRank(b));
+                        return cmp != 0 ? cmp : a.compareTo(b);
+                    });
+
+                    StringBuilder cacheSb = new StringBuilder();
+                    for (int i = 0; i < validModels.size(); i++) {
+                        if (i > 0) cacheSb.append(",");
+                        cacheSb.append(validModels.get(i));
+                    }
+                    prefs.edit().putString(KEY_CACHED_GEMINI_MODELS, cacheSb.toString()).apply();
+                    Log.d(TAG, "Cached " + validModels.size() + " live Gemini models from API");
                 }
             } catch (Exception e) {
                 Log.w(TAG, "Could not fetch models dynamically: " + e.getMessage());

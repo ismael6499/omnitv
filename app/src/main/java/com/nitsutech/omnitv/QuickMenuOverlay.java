@@ -3653,7 +3653,7 @@ public class QuickMenuOverlay {
                         op.edit().putString(prefKey, key).apply();
                         String masked = key.length() > 8 ? (key.substring(0, 4) + "..." + key.substring(key.length() - 4)) : "***";
                         ButtonMappingService.showOsdToast(context, (I18n.isSpanish(context) ? "🔑 Clave de " : "🔑 Key for ") + name + (I18n.isSpanish(context) ? " guardada (" : " saved (") + masked + ")");
-                        updateAiSummaryConfigPanel();
+                        Runnable refresh = () -> { if ("ai_summary_config".equals(openSubPanel)) updateAiSummaryConfigPanel(); }; if (provider == 0) com.nitsutech.omnitv.ai.AiSummaryEngine.fetchAvailableGeminiModelsAsync(context, refresh); else com.nitsutech.omnitv.ai.AiSummaryEngine.fetchAvailableOpenRouterModelsAsync(context, refresh); updateAiSummaryConfigPanel();
                     }
                 });
     }
@@ -4967,8 +4967,8 @@ public class QuickMenuOverlay {
         List<String> models = com.nitsutech.omnitv.ai.AiSummaryEngine.getAvailableGeminiModels(context);
         if (vision) {
             for (int i = models.size() - 1; i >= 0; i--) {
-                String id = models.get(i).toLowerCase(java.util.Locale.ROOT);
-                if (!id.startsWith("gemini-") && !id.startsWith("gemma-3") && !id.startsWith("gemma-4")) models.remove(i);
+
+                if (!com.nitsutech.omnitv.ai.AiSummaryEngine.supportsGeminiVision(models.get(i))) models.remove(i);
             }
         }
         return models;
@@ -4988,9 +4988,9 @@ public class QuickMenuOverlay {
         String key = vision ? com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_GEMINI_VISION_MODEL : com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_GEMINI_MODEL;
         String cur = prefs.getString(key, vision ? com.nitsutech.omnitv.ai.AiSummaryEngine.DEFAULT_GEMINI_VISION_MODEL : com.nitsutech.omnitv.ai.AiSummaryEngine.DEFAULT_GEMINI_MODEL);
         List<String> models = getGeminiModelOptions(vision);
-        boolean currentCanSeeImages = cur.toLowerCase(java.util.Locale.ROOT).startsWith("gemini-")
-                || cur.toLowerCase(java.util.Locale.ROOT).startsWith("gemma-3")
-                || cur.toLowerCase(java.util.Locale.ROOT).startsWith("gemma-4");
+        boolean currentCanSeeImages = com.nitsutech.omnitv.ai.AiSummaryEngine.supportsGeminiVision(cur);
+
+
         if (!models.contains(cur) && (!vision || currentCanSeeImages)) models.add(0, cur);
         View selected = null;
         for (String model : models) {

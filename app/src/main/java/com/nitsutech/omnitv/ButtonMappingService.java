@@ -1153,6 +1153,8 @@ public class ButtonMappingService extends AccessibilityService {
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         QuickMenuOverlay.getInstance().preWarm(this);
         com.nitsutech.omnitv.ai.AiSummaryOverlay.clearSavedConversationIfExpired(this);
+        com.nitsutech.omnitv.ai.AiSummaryEngine.fetchAvailableGeminiModelsAsync(this, null);
+        com.nitsutech.omnitv.ai.AiSummaryEngine.fetchAvailableOpenRouterModelsAsync(this, null);
         
         try {
             android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
