@@ -40,11 +40,11 @@ public class AiSummaryEngine {
     public static final String KEY_OPENROUTER_VISION_MODEL = "ai_openrouter_vision_model";
     public static final String OPENROUTER_AUTO_FREE_BEST = "@auto:free-best";
 
-    public static final String DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
-    public static final String DEFAULT_GEMINI_VISION_MODEL = "gemini-3.5-flash-lite";
+    public static final String DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+    public static final String DEFAULT_GEMINI_VISION_MODEL = "gemini-4-hydrogen";
     public static final String DEFAULT_OPENROUTER_MODEL = "google/gemini-2.0-flash-001";
     public static final String DEFAULT_OPENROUTER_VISION_MODEL = "google/gemini-2.0-flash-001";
-    public static final String KEY_CACHED_GEMINI_MODELS = "cached_gemini_models";
+    public static final String KEY_CACHED_GEMINI_MODELS = "cached_gemini_models_v2";
     public static final String KEY_CACHED_OPENROUTER_MODELS = "cached_openrouter_models_v1";
     public static final String KEY_REJECTED_OPENROUTER_MODELS = "rejected_openrouter_models_v1";
     public static final String KEY_OPENROUTER_LAST_WORKING_MODEL = "ai_openrouter_last_working_model";
@@ -341,12 +341,80 @@ public class AiSummaryEngine {
             }
         }
         if (list.isEmpty()) {
+            list.add("gemini-4-hydrogen");
+            list.add("gemini-4-neon");
+            list.add("gemini-4-carbon");
+            list.add("gemini-4-argon");
+            list.add("gemini-3.8-flash");
             list.add("gemini-3.5-flash-lite");
-            list.add("gemini-3.1-flash-lite");
-            list.add("gemini-2.5-flash");
             list.add("gemini-3.5-flash");
+            list.add("gemini-2.5-flash");
         }
         return list;
+    }
+
+    private static boolean isSupportedGeminiChatModel(String name) {
+        if (name == null || name.isEmpty()) return false;
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (!lower.startsWith("gemini-") && !lower.startsWith("gemma-")) return false;
+        String[] excluded = {
+                "tts", "image", "robotics", "computer-use", "transcribe",
+                "live", "omni", "nano-banana", "lyria", "deep-research", "embedding", "aqa"
+        };
+        for (String token : excluded) {
+            if (lower.contains(token)) return false;
+        }
+        return true;
+    }
+
+    private static int getGeminiModelSortRank(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (lower.equals("gemini-4-hydrogen")) return 0;
+        if (lower.equals("gemini-4-neon")) return 1;
+        if (lower.equals("gemini-4-carbon")) return 2;
+        if (lower.equals("gemini-4-argon")) return 3;
+        if (lower.startsWith("gemini-4")) return 4;
+        if (lower.startsWith("gemini-3.8")) return 10;
+        if (lower.startsWith("gemini-3.7")) return 11;
+        if (lower.startsWith("gemini-3.6")) return 12;
+        if (lower.startsWith("gemini-3.5-flash-lite")) return 13;
+        if (lower.startsWith("gemini-3.5")) return 14;
+        if (lower.startsWith("gemini-3.1-flash-lite")) return 15;
+        if (lower.startsWith("gemini-3.1")) return 16;
+        if (lower.startsWith("gemini-3")) return 17;
+        if (lower.startsWith("gemini-2.5-flash-lite")) return 20;
+        if (lower.startsWith("gemini-2.5-flash")) return 21;
+        if (lower.startsWith("gemini-2.5")) return 22;
+        if (lower.contains("-latest")) return 30;
+        if (lower.startsWith("gemini-")) return 40;
+        return 50;
+    }
+
+    /** Configures fast low-latency thinking settings compatible with each Gemini generation. */
+    public static void applyGeminiThinkingConfig(JSONObject genConfig, String model) {
+        if (genConfig == null || model == null) return;
+        String lower = model.trim().toLowerCase(java.util.Locale.ROOT);
+        try {
+            if (lower.startsWith("gemini-4") || lower.startsWith("gemini-3")) {
+                String level = lower.startsWith("gemini-3.5-flash-lite") ? "minimal" : "low";
+                genConfig.put("thinkingConfig", new JSONObject().put("thinkingLevel", level));
+            } else if (lower.equals("gemini-2.5-flash") || lower.equals("gemini-2.5-flash-lite")) {
+                genConfig.put("thinkingConfig", new JSONObject().put("thinkingBudget", 0));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** Extracts non-thought text content from Gemini candidate parts. */
+    public static String extractGeminiPartsText(JSONArray partsArr) {
+        if (partsArr == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < partsArr.length(); i++) {
+            JSONObject part = partsArr.optJSONObject(i);
+            if (part == null || part.optBoolean("thought", false)) continue;
+            String text = part.optString("text", "");
+            if (!text.isEmpty()) sb.append(text);
+        }
+        return sb.toString();
     }
 
     public static void fetchAvailableGeminiModelsAsync(Context context, Runnable onComplete) {
@@ -356,7 +424,7 @@ public class AiSummaryEngine {
 
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
-                String endpoint = "https://generativelanguage.googleapis.com/v1beta/models?key=" + apiKey;
+                String endpoint = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=" + apiKey;
                 URL url = new URL(endpoint);
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
@@ -388,18 +456,15 @@ public class AiSummaryEngine {
                                     }
                                 }
                             }
-                            if (canGenerate && (name.contains("flash") || name.contains("pro") || name.contains("gemma"))) {
-                                if (!name.contains("tts") && !name.contains("image") && !name.contains("robotics") && !name.contains("computer-use")) {
-                                    validModels.add(name);
-                                }
+                            if (canGenerate && isSupportedGeminiChatModel(name) && !validModels.contains(name)) {
+                                validModels.add(name);
                             }
                         }
 
                         if (!validModels.isEmpty()) {
                             validModels.sort((a, b) -> {
-                                if (a.contains("flash-lite") && !b.contains("flash-lite")) return -1;
-                                if (!a.contains("flash-lite") && b.contains("flash-lite")) return 1;
-                                return a.compareTo(b);
+                                int cmp = Integer.compare(getGeminiModelSortRank(a), getGeminiModelSortRank(b));
+                                return cmp != 0 ? cmp : a.compareTo(b);
                             });
 
                             StringBuilder cacheSb = new StringBuilder();
@@ -633,20 +698,16 @@ public class AiSummaryEngine {
 
             JSONObject body = new JSONObject();
 
-            // Generation config with zero thinking budget for instant TV response
+            // Generation config with low/minimal thinking for fast TV response
             JSONObject genConfig = new JSONObject();
             genConfig.put("temperature", 0.7);
-            genConfig.put("maxOutputTokens", 2048);
-            if (model.equals("gemini-2.5-flash") || model.equals("gemini-2.5-pro")) {
-                JSONObject thinkingConfig = new JSONObject();
-                thinkingConfig.put("thinkingBudget", 0);
-                genConfig.put("thinkingConfig", thinkingConfig);
-            }
+            genConfig.put("maxOutputTokens", 4096);
+            applyGeminiThinkingConfig(genConfig, model);
             body.put("generationConfig", genConfig);
 
-            // Google Search Grounding tool (if enabled in preferences or requested)
+            // Google Search Grounding tool (if enabled in preferences or requested; skip for Gemma models)
             boolean webSearchEnabled = prefs.getBoolean("ai_web_search_enabled", true);
-            if (webSearchEnabled) {
+            if (webSearchEnabled && !model.toLowerCase(java.util.Locale.ROOT).startsWith("gemma-")) {
                 JSONArray toolsArr = new JSONArray();
                 JSONObject googleSearchTool = new JSONObject();
                 googleSearchTool.put("googleSearch", new JSONObject());
@@ -765,8 +826,8 @@ public class AiSummaryEngine {
                 JSONObject contentObj = first.optJSONObject("content");
                 if (contentObj != null) {
                     JSONArray partsArr = contentObj.optJSONArray("parts");
-                    if (partsArr != null && partsArr.length() > 0) {
-                        String fullText = partsArr.getJSONObject(0).optString("text", "");
+                    String fullText = extractGeminiPartsText(partsArr);
+                    if (!fullText.isEmpty()) {
 
                         // Extract Grounding metadata / web search citations
                         JSONObject groundingMeta = first.optJSONObject("groundingMetadata");
@@ -1177,12 +1238,8 @@ public class AiSummaryEngine {
 
             JSONObject genConfig = new JSONObject();
             genConfig.put("temperature", 0.4);
-            genConfig.put("maxOutputTokens", 2048);
-            if (model.equals("gemini-2.5-flash") || model.equals("gemini-2.5-pro")) {
-                JSONObject thinkingConfig = new JSONObject();
-                thinkingConfig.put("thinkingBudget", 0);
-                genConfig.put("thinkingConfig", thinkingConfig);
-            }
+            genConfig.put("maxOutputTokens", 4096);
+            applyGeminiThinkingConfig(genConfig, model);
             body.put("generationConfig", genConfig);
 
             JSONObject systemInstruction = new JSONObject();
@@ -1244,8 +1301,8 @@ public class AiSummaryEngine {
                 JSONObject contentObj = first.optJSONObject("content");
                 if (contentObj != null) {
                     JSONArray partsArr = contentObj.optJSONArray("parts");
-                    if (partsArr != null && partsArr.length() > 0) {
-                        String fullText = partsArr.getJSONObject(0).optString("text", "");
+                    String fullText = extractGeminiPartsText(partsArr);
+                    if (!fullText.isEmpty()) {
                         parseVisionResponse(fullText, callback);
                         return;
                     }

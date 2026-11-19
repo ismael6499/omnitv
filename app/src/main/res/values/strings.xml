@@ -686,7 +686,7 @@
     <string name="tt_sort_newest_label">Newest</string>
     <string name="tt_sort_top_toast">Showing top comments</string>
     <string name="tt_sort_newest_toast">Showing newest comments</string>
-    <string name="ai_vision_model_default">Image model: gemini-3.5-flash-lite</string>
+    <string name="ai_vision_model_default">Image model: gemini-4-hydrogen</string>
     <string name="ai_vision_model">Image model: %1$s</string>
     <string name="model_picker_gemini_text">Choose Gemini text model</string>
     <string name="model_picker_gemini_vision">Choose Gemini image model</string>

@@ -47,7 +47,7 @@ public class QuickMenuOverlay {
 
     public static final int TOTAL_ACTIONS = 40;
     private static final String[] AI_PROVIDER_NAMES = {"Google Gemini Direct", "OpenRouter (Multi-model)"};
-    private static final String[] AI_GEMINI_MODELS = {"gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash"};
+    private static final String[] AI_GEMINI_MODELS = {"gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite"};
     private static final String[] AI_OPENROUTER_MODELS = {
         "meta-llama/llama-3.3-70b-instruct:free",
         "google/gemini-2.0-flash-001",
@@ -4968,7 +4968,7 @@ public class QuickMenuOverlay {
         if (vision) {
             for (int i = models.size() - 1; i >= 0; i--) {
                 String id = models.get(i).toLowerCase(java.util.Locale.ROOT);
-                if (!id.startsWith("gemini-") && !id.startsWith("gemma-3")) models.remove(i);
+                if (!id.startsWith("gemini-") && !id.startsWith("gemma-3") && !id.startsWith("gemma-4")) models.remove(i);
             }
         }
         return models;
@@ -4989,7 +4989,8 @@ public class QuickMenuOverlay {
         String cur = prefs.getString(key, vision ? com.nitsutech.omnitv.ai.AiSummaryEngine.DEFAULT_GEMINI_VISION_MODEL : com.nitsutech.omnitv.ai.AiSummaryEngine.DEFAULT_GEMINI_MODEL);
         List<String> models = getGeminiModelOptions(vision);
         boolean currentCanSeeImages = cur.toLowerCase(java.util.Locale.ROOT).startsWith("gemini-")
-                || cur.toLowerCase(java.util.Locale.ROOT).startsWith("gemma-3");
+                || cur.toLowerCase(java.util.Locale.ROOT).startsWith("gemma-3")
+                || cur.toLowerCase(java.util.Locale.ROOT).startsWith("gemma-4");
         if (!models.contains(cur) && (!vision || currentCanSeeImages)) models.add(0, cur);
         View selected = null;
         for (String model : models) {

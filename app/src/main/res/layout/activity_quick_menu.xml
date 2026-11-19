@@ -1682,7 +1682,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
                         android:background="@drawable/card_background"
-                        android:text="   Modelo:  gemini-2.5-flash"
+                        android:text="   Modelo:  gemini-4-hydrogen"
                         android:textColor="#CCCCCC"
                         android:textSize="14sp"
                         android:gravity="center_vertical"

@@ -247,16 +247,17 @@ public class TextTranslatorEngine {
         SharedPreferences prefs = context.getSharedPreferences(AiSummaryEngine.PREFS_NAME, Context.MODE_PRIVATE);
         String apiKey = prefs.getString(AiSummaryEngine.KEY_GEMINI_KEY, "").trim();
         if (apiKey.isEmpty()) throw new Exception("NO_API_KEY");
-        String model = prefs.getString(AiSummaryEngine.KEY_GEMINI_MODEL, AiSummaryEngine.DEFAULT_GEMINI_MODEL).trim();
-        if (model.isEmpty()) model = AiSummaryEngine.DEFAULT_GEMINI_MODEL;
+        boolean vision = image != null;
+        String fallback = vision ? AiSummaryEngine.DEFAULT_GEMINI_VISION_MODEL : AiSummaryEngine.DEFAULT_GEMINI_MODEL;
+        String key = vision ? AiSummaryEngine.KEY_GEMINI_VISION_MODEL : AiSummaryEngine.KEY_GEMINI_MODEL;
+        String model = prefs.getString(key, fallback).trim();
+        if (model.isEmpty()) model = fallback;
 
         JSONObject body = new JSONObject();
         JSONObject genConfig = new JSONObject();
         genConfig.put("temperature", 0.2);
         genConfig.put("maxOutputTokens", maxTokens);
-        if (model.equals("gemini-2.5-flash") || model.equals("gemini-2.5-pro")) {
-            genConfig.put("thinkingConfig", new JSONObject().put("thinkingBudget", 0));
-        }
+        AiSummaryEngine.applyGeminiThinkingConfig(genConfig, model);
         body.put("generationConfig", genConfig);
         body.put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", systemPrompt))));
 
@@ -305,10 +306,8 @@ public class TextTranslatorEngine {
         JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
         if (content == null) throw new Exception("Empty response");
         JSONArray rParts = content.optJSONArray("parts");
-        StringBuilder text = new StringBuilder();
-        if (rParts != null) {
-            for (int i = 0; i < rParts.length(); i++) text.append(rParts.getJSONObject(i).optString("text", ""));
-        }
-        return text.toString();
+        String text = AiSummaryEngine.extractGeminiPartsText(rParts);
+        if (text.trim().isEmpty()) throw new Exception("Empty response");
+        return text;
     }
 }
