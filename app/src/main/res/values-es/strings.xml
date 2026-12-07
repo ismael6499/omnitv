@@ -44,6 +44,7 @@
     <string name="action_next_video">Video Siguiente</string>
     <string name="action_toggle_speed">Cambiar Velocidad (SmartTube)</string>
     <string name="action_comments">Traductor de Texto (cualquier app)</string>
+    <string name="action_adb_wifi">ADB Wi-Fi Debug</string>
 
     <!-- Main Menu Items -->
     <string name="menu_manage_apps">Apps  Administrar Apps</string>
@@ -62,6 +63,7 @@
     <string name="menu_system_info">Info  Info del Sistema</string>
     <string name="menu_reboot">Reiniciar Chromecast</string>
     <string name="menu_developer_options">Dev  Opciones de Desarrollo</string>
+    <string name="menu_adb_wifi">ADB  ADB Wi-Fi Debug</string>
     <string name="menu_pause_screen_off">Sleep  Pausar y Apagar Pantalla</string>
     <string name="menu_scheduled_sleep">⏰  Apagado Programado   [%s]</string>
     <string name="menu_cycle_brightness">Brillo  Ciclar Brillo [%d%%]</string>
@@ -303,6 +305,9 @@
     <string name="prompt_oled_saver">🛡️ Protector OLED activo. Presiona cualquier botón para volver.</string>
     <string name="toast_bw_enabled">B/N Escala de Grises Activado</string>
     <string name="toast_bw_disabled">B/N Escala de Grises Desactivado</string>
+    <string name="toast_adb_wifi_enabled">📡 ADB Wi-Fi Debug: ACTIVADO</string>
+    <string name="toast_adb_wifi_enabled_endpoint">📡 ADB Wi-Fi Debug: ACTIVADO (%s)</string>
+    <string name="toast_adb_wifi_disabled">📡 ADB Wi-Fi Debug: DESACTIVADO</string>
     <string name="toast_dimmer_level">Dimmer de Pantalla: %d%%</string>
     <string name="toast_cine_enabled">Modo Cine: Activado</string>
     <string name="toast_cine_disabled">Modo Cine: Desactivado</string>

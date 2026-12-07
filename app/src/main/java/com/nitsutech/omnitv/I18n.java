@@ -56,7 +56,8 @@ public class I18n {
         R.string.action_previous_video,
         R.string.action_next_video,
         R.string.action_toggle_speed,
-        R.string.action_comments
+        R.string.action_comments,
+        R.string.action_adb_wifi
     };
 
     public static String getLanguage(Context context) {

@@ -42,10 +42,10 @@ public class QuickMenuOverlay {
         "pause_screen_off", "scheduled_sleep", "cycle_brightness", "mindful_delay", "still_watching",
         "night_schedule", "oled_saver", "vot", "trigger_ai_summary", "ai_summary", "trigger_comments", "trigger_translate", "translate", "trigger_speed", "button_combos",
         "config_mute", "config_youtube_190", "config_youtube_189",
-        "developer_options", "language"
+        "developer_options", "adb_wifi", "language"
     };
 
-    public static final int TOTAL_ACTIONS = 40;
+    public static final int TOTAL_ACTIONS = 41;
     private static final String[] AI_PROVIDER_NAMES = {"Google Gemini Direct", "OpenRouter (Multi-model)"};
     private static final String[] AI_GEMINI_MODELS = {"gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite"};
     private static final String[] AI_OPENROUTER_MODELS = {
@@ -897,6 +897,14 @@ public class QuickMenuOverlay {
             if (!rootView.isAttachedToWindow()) {
                 windowManager.addView(rootView, p);
                 Log.d(TAG, "QuickMenuOverlay attached to WindowManager successfully.");
+                if (ToggleUtils.isAdbWifiEnabled(ctx)) {
+                    ToggleUtils.resolveAdbWifiEndpointAsync(ctx, new ToggleUtils.AdbEndpointCallback() {
+                        @Override
+                        public void onEndpointResolved(String endpoint) {
+                            refreshAdbWifiMenuItem();
+                        }
+                    });
+                }
             }
         } catch (Exception e) {
             Log.e(TAG, "Error displaying QuickMenuOverlay", e);
@@ -4279,6 +4287,24 @@ public class QuickMenuOverlay {
                 }
                 dismiss();
                 break;
+            case "adb_wifi":
+                sendServiceAction("ACTION_TOGGLE_ADB_WIFI");
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (isShowing()) {
+                            refreshAdbWifiMenuItem();
+                            if (ToggleUtils.isAdbWifiEnabled(context)) {
+                                ToggleUtils.resolveAdbWifiEndpointAsync(context, new ToggleUtils.AdbEndpointCallback() {
+                                    @Override
+                                    public void onEndpointResolved(String endpoint) {
+                                        refreshAdbWifiMenuItem();
+                                    }
+                                });
+                            }
+                        }
+                    }
+                }, 150);
+                break;
             case "pause_screen_off":
                 sendServiceAction("ACTION_PAUSE_AND_SCREEN_OFF");
                 dismiss();
@@ -4541,6 +4567,16 @@ public class QuickMenuOverlay {
             case "system_info":  return I18n.get(context, R.string.menu_system_info);
             case "reboot":       return I18n.get(context, R.string.menu_reboot);
             case "developer_options": return I18n.get(context, R.string.menu_developer_options);
+            case "adb_wifi": {
+                boolean on = ToggleUtils.isAdbWifiEnabled(context);
+                String base = I18n.get(context, R.string.menu_adb_wifi);
+                if (!on) return fmtToggle(base, false);
+                String endpoint = ToggleUtils.getCachedAdbWifiEndpoint(context);
+                if (endpoint != null && !endpoint.isEmpty()) {
+                    return base + "   [ON · " + endpoint + "]";
+                }
+                return fmtToggle(base, true);
+            }
             case "pause_screen_off": return I18n.get(context, R.string.menu_pause_screen_off);
             case "scheduled_sleep": return fmtScheduledSleep(op);
             case "cycle_brightness": {
@@ -4605,7 +4641,7 @@ public class QuickMenuOverlay {
             case "screen_off": case "pause_screen_off": case "scheduled_sleep":
                 return 2;
             case "google_home": case "bluetooth": case "system_info": case "reboot":
-            case "system_menu": case "developer_options": case "language":
+            case "system_menu": case "developer_options": case "adb_wifi": case "language":
                 return 3;
             default:
                 return 4;
@@ -4627,6 +4663,16 @@ public class QuickMenuOverlay {
     }
 
     private String fmtToggle(String label, boolean on) { return label + "   " + (on ? "[ON]" : "[OFF]"); }
+
+    private void refreshAdbWifiMenuItem() {
+        if (!isShowing() || menuContainer == null || context == null) return;
+        View v = menuContainer.findViewWithTag("adb_wifi");
+        if (v instanceof TextView) {
+            SharedPreferences op = getOverlayPrefs();
+            SharedPreferences tp = context.getSharedPreferences(SleepTimerService.PREFS_NAME, Context.MODE_PRIVATE);
+            ((TextView) v).setText(getLabelForId("adb_wifi", op, tp));
+        }
+    }
 
     private TextView createBtn(String label, int color, float d) {
         TextView tv = new TextView(context);

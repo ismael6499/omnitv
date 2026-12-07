@@ -1342,6 +1342,7 @@ public class ButtonMappingService extends AccessibilityService {
             case "ACTION_OPEN_SYSTEM": openSystemSettings(); break;
             case "ACTION_OPEN_BLUETOOTH": openBluetoothSettings(); break;
             case "ACTION_OPEN_DEVELOPER_OPTIONS": openDeveloperOptions(); break;
+            case "ACTION_TOGGLE_ADB_WIFI": toggleAdbWifiDebug(); break;
             case "ACTION_CYCLE_BRIGHTNESS": cycleBrightness(); break;
             case "ACTION_CYCLE_BRIGHTNESS_REVERSE": cycleBrightnessReverse(); break;
             case "ACTION_SHOW_BRIGHTNESS_SLIDER": showQuickBrightnessSlider(); break;
@@ -1577,10 +1578,36 @@ public class ButtonMappingService extends AccessibilityService {
             case 38: // Toggle Velocidad (SmartTube)
                 togglePlaybackSpeed();
                 break;
+            case 40: // ADB Wi-Fi Debug
+                toggleAdbWifiDebug();
+                break;
             case 39: // Text Translator (any app)
                 openTextTranslator();
                 break;
         }
+    }
+
+    private void toggleAdbWifiDebug() {
+        Boolean newState = ToggleUtils.toggleAdbWifi(getApplicationContext());
+        if (newState == null) return;
+        if (!newState) {
+            showOsdMessage(I18n.get(this, R.string.toast_adb_wifi_disabled));
+            return;
+        }
+        String ip = ToggleUtils.getLocalIpAddress(this);
+        if (ip != null && !ip.isEmpty()) {
+            showOsdMessage(I18n.get(this, R.string.toast_adb_wifi_enabled_endpoint, ip));
+        } else {
+            showOsdMessage(I18n.get(this, R.string.toast_adb_wifi_enabled));
+        }
+        ToggleUtils.resolveAdbWifiEndpointAsync(this, new ToggleUtils.AdbEndpointCallback() {
+            @Override
+            public void onEndpointResolved(String endpoint) {
+                if (ToggleUtils.isAdbWifiEnabled(ButtonMappingService.this) && endpoint != null && endpoint.contains(":")) {
+                    showOsdMessage(I18n.get(ButtonMappingService.this, R.string.toast_adb_wifi_enabled_endpoint, endpoint));
+                }
+            }
+        });
     }
 
     private void openTextTranslator() {
