@@ -63,7 +63,7 @@
     <string name="menu_system_info">Info  System Info</string>
     <string name="menu_reboot">Restart Chromecast</string>
     <string name="menu_developer_options">Dev  Developer Options</string>
-    <string name="menu_adb_wifi">ADB  ADB Wi-Fi Debug</string>
+    <string name="menu_adb_wifi">📡  ADB Wi-Fi Debug</string>
     <string name="menu_pause_screen_off">Sleep  Pause &amp; Turn Off Screen</string>
     <string name="menu_scheduled_sleep">⏰  Scheduled Sleep   [%s]</string>
     <string name="menu_cycle_brightness">Brightness  Cycle Brightness [%d%%]</string>
