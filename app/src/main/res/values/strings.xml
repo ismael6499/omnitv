@@ -727,4 +727,19 @@
     <string name="ai_subtitles_changed">💬 Subtitles switched to %1$s (%2$d words)</string>
     <string name="ai_subtitles_original_badge">[Original Audio]</string>
     <string name="ai_subtitles_auto_badge">[Auto]</string>
+    <string name="menu_remote_api">📡  Remote Control LAN (API)</string>
+    <string name="panel_title_remote_api">📡 Remote Control LAN (HTTP API)</string>
+    <string name="remote_api_toggle">   Server:  %s</string>
+    <string name="remote_api_endpoint">   Address:  %1$s:%2$d</string>
+    <string name="remote_api_port_label">   Port:</string>
+    <string name="remote_api_token_label">   Token:  %s</string>
+    <string name="remote_api_toggle_token">👁️ Show / Hide Token</string>
+    <string name="remote_api_regen_token">🔄 Regenerate Security Token</string>
+    <string name="remote_api_token_regenerated">🔐 New security token generated</string>
+    <string name="remote_api_brightness_mode">   Brightness Mode:  %s</string>
+    <string name="remote_api_mode_dimmer">Software Dimmer</string>
+    <string name="remote_api_mode_system">System Brightness</string>
+    <string name="remote_api_mode_both">System + Dimmer</string>
+    <string name="remote_api_system_perm">⚠️ Grant System Write Permission (for Hardware Brightness)</string>
+    <string name="remote_api_hint">Enter this IP, port and token in CastHub on your phone to control brightness, captions, AI and all OmniTV tools securely.</string>
 </resources>

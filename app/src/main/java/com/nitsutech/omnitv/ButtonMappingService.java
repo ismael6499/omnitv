@@ -69,6 +69,10 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class ButtonMappingService extends AccessibilityService {
 
@@ -78,6 +82,7 @@ public class ButtonMappingService extends AccessibilityService {
     private static final long BLACK_SCREEN_LONG_PRESS_MS = 2000;
     private final Handler handler = new Handler();
     private AudioManager audioManager;
+    private OmniHttpServer omniHttpServer;
 
     private boolean isBlackScreenActive = false;
     private View blackOverlayView = null;
@@ -1224,6 +1229,8 @@ public class ButtonMappingService extends AccessibilityService {
         // Start night schedule checker
         handler.postDelayed(nightScheduleCheckRunnable, 3000);
 
+        startOrUpdateRemoteApiServer();
+
         // Register screen state and service actions receiver
         try {
             IntentFilter filter = new IntentFilter();
@@ -1440,6 +1447,13 @@ public class ButtonMappingService extends AccessibilityService {
             case "ACTION_OPEN_AI_SUMMARY":
                 openAiSummary();
                 break;
+            case "ACTION_START_REMOTE_API":
+            case "ACTION_RESTART_REMOTE_API":
+                startOrUpdateRemoteApiServer();
+                break;
+            case "ACTION_STOP_REMOTE_API":
+                stopRemoteApiServer();
+                break;
         }
     }
 
@@ -1642,6 +1656,9 @@ public class ButtonMappingService extends AccessibilityService {
     }
 
     private void handleForegroundPackageChanged(String pkg) {
+        if (pkg != null && !pkg.equals("com.nitsutech.omnitv") && !pkg.equals("com.android.systemui") && !pkg.equals("com.google.android.inputmethod.latin")) {
+            RemoteApiManager.setForegroundPackage(pkg);
+        }
         if (pkg == null) return;
         // Never clear sessions or trigger mindful delay for our own menu or system overlays
         if (pkg.equals("com.nitsutech.omnitv") || pkg.equals("com.android.systemui") || pkg.equals("com.google.android.inputmethod.latin")) {
@@ -1963,6 +1980,7 @@ public class ButtonMappingService extends AccessibilityService {
         } catch (Exception ignored) {}
         handler.removeCallbacks(nightScheduleCheckRunnable);
         handler.removeCallbacksAndMessages(null);
+        stopRemoteApiServer();
         super.onDestroy();
     }
 
@@ -2291,17 +2309,26 @@ public class ButtonMappingService extends AccessibilityService {
     }
 
     private void toggleSubtitles() {
+        toggleSubtitlesWithMethod();
+    }
+
+    public String toggleSubtitlesWithMethod() {
         Log.d(TAG, "Executing toggleSubtitles action");
         boolean uiClicked = tryFindAndClickSubtitleNode();
+        String method = uiClicked ? "accessibility_ui" : "media_session_or_keycode";
 
-        if (!uiClicked) {
-            try {
-                MediaNotificationListener.toggleSubtitles(this);
-            } catch (Exception e) {
-                Log.e(TAG, "Error in MediaNotificationListener.toggleSubtitles", e);
+            if (!uiClicked) {
+                String fg = RemoteApiManager.getForegroundPackage();
+                boolean isOfficialYt = "com.google.android.youtube.tv".equals(fg);
+                if (!isOfficialYt) {
+                    try {
+                        MediaNotificationListener.toggleSubtitles(this);
+                    } catch (Exception e) {
+                        Log.e(TAG, "Error in MediaNotificationListener.toggleSubtitles", e);
+                    }
+                    sendSubtitleKeyEvent();
+                }
             }
-            sendSubtitleKeyEvent();
-        }
 
         int nextState = 1;
         try {
@@ -2315,6 +2342,7 @@ public class ButtonMappingService extends AccessibilityService {
         }
 
         showOsdMessage(I18n.get(this, R.string.toast_subtitles));
+        return method;
     }
 
     private boolean tryFindAndClickSubtitleNode() {
@@ -6883,6 +6911,759 @@ public class ButtonMappingService extends AccessibilityService {
                 }
             }
         });
+    }
+
+    // ── Remote LAN HTTP API Helpers ──────────────────────────────────────────
+
+    public synchronized void startOrUpdateRemoteApiServer() {
+        if (!RemoteApiManager.isEnabled(this)) {
+            stopRemoteApiServer();
+            return;
+        }
+        int targetPort = RemoteApiManager.getPort(this);
+        if (omniHttpServer != null && omniHttpServer.isRunning() && omniHttpServer.getPort() == targetPort) {
+            return;
+        }
+        stopRemoteApiServer();
+        omniHttpServer = new OmniHttpServer(this, targetPort);
+        omniHttpServer.start();
+    }
+
+    public synchronized void stopRemoteApiServer() {
+        if (omniHttpServer != null) {
+            omniHttpServer.stop();
+            omniHttpServer = null;
+        }
+    }
+
+    private void runOnServiceThreadSync(final Runnable task) {
+        if (Looper.myLooper() == handler.getLooper()) {
+            task.run();
+            return;
+        }
+        final CountDownLatch latch = new CountDownLatch(1);
+        handler.post(() -> {
+            try {
+                task.run();
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(2500, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    public JSONObject applyUnifiedBrightnessRemote(int pct, Boolean enabled, Integer modeOverride, boolean showHud) {
+        final String[] appliedModeOut = {"dimmer"};
+        runOnServiceThreadSync(() -> {
+            if (modeOverride != null) {
+                RemoteApiManager.setBrightnessMode(this, modeOverride);
+            }
+            int mode = RemoteApiManager.getBrightnessMode(this);
+            if (enabled != null && !enabled) {
+                hideDimmerOverlay();
+                appliedModeOut[0] = "disabled";
+                return;
+            }
+            SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+            int targetPct = pct >= 0 ? Math.max(0, Math.min(100, pct)) : prefs.getInt("dimmer_brightness_pct", 50);
+            if (mode == RemoteApiManager.BRIGHTNESS_MODE_SYSTEM) {
+                boolean hwOk = RemoteApiManager.setSystemBrightnessPct(this, Math.max(1, targetPct));
+                if (hwOk) {
+                    prefs.edit().putInt("dimmer_brightness_pct", targetPct).putFloat("dimmer_brightness_pct_float", (float) targetPct).apply();
+                    if (isDimmerActive) hideDimmerOverlay();
+                    appliedModeOut[0] = "system";
+                } else {
+                    setDimmerBrightness(targetPct);
+                    appliedModeOut[0] = "dimmer_fallback";
+                }
+            } else if (mode == RemoteApiManager.BRIGHTNESS_MODE_BOTH) {
+                boolean hwOk = RemoteApiManager.setSystemBrightnessPct(this, Math.max(1, targetPct));
+                setDimmerBrightness(targetPct);
+                appliedModeOut[0] = hwOk ? "both" : "dimmer";
+            } else {
+                setDimmerBrightness(targetPct);
+                appliedModeOut[0] = "dimmer";
+            }
+            if (showHud) {
+                showBrightnessHud(targetPct, 1, 1);
+            }
+        });
+        JSONObject state = buildRemoteStateJson();
+        try {
+            state.put("ok", true);
+            state.put("appliedMode", appliedModeOut[0]);
+        } catch (Exception ignored) {
+        }
+        return state;
+    }
+
+    public JSONObject applyBlueLightRemote(int pct, Boolean enabled) {
+        runOnServiceThreadSync(() -> {
+            if (enabled != null && !enabled) {
+                setBlueLightPct(0);
+            } else if (pct >= 0) {
+                setBlueLightPct(Math.max(0, Math.min(800, pct)));
+            } else if (enabled != null && enabled) {
+                SharedPreferences op = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+                int lastPct = op.getInt("blue_light_pct", 300);
+                if (lastPct <= 0) lastPct = 300;
+                setBlueLightPct(lastPct);
+            } else {
+                toggleBlueLight();
+            }
+        });
+        JSONObject state = buildRemoteStateJson();
+        try {
+            state.put("ok", true);
+        } catch (Exception ignored) {
+        }
+        return state;
+    }
+
+    public JSONObject executeRemoteAction(String action, JSONObject body) {
+        final JSONObject res = new JSONObject();
+        final String[] methodOut = {null};
+        final boolean[] recognized = {true};
+        runOnServiceThreadSync(() -> {
+            SharedPreferences op = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+            switch (action) {
+                case "toggle_subtitles":
+                    methodOut[0] = toggleSubtitlesWithMethod();
+                    break;
+                case "toggle_dimmer":
+                    toggleDimmer();
+                    break;
+                case "dimmer_on":
+                    if (!isDimmerActive) showDimmerOverlay();
+                    break;
+                case "dimmer_off":
+                    if (isDimmerActive) hideDimmerOverlay();
+                    break;
+                case "cycle_brightness":
+                    cycleBrightness();
+                    break;
+                case "cycle_brightness_reverse":
+                    cycleBrightnessReverse();
+                    break;
+                case "brightness_up":
+                    adjustBrightness(10);
+                    break;
+                case "brightness_down":
+                    adjustBrightness(-10);
+                    break;
+                case "show_brightness_slider":
+                    showQuickBrightnessSlider();
+                    break;
+                case "toggle_blue_light":
+                    toggleBlueLight();
+                    break;
+                case "blue_light_on":
+                    if (!isBlueLightActive) toggleBlueLight();
+                    break;
+                case "blue_light_off":
+                    if (isBlueLightActive) setBlueLightPct(0);
+                    break;
+                case "toggle_grayscale":
+                    ToggleUtils.toggleGrayscale(getApplicationContext());
+                    break;
+                case "grayscale_on":
+                    ToggleUtils.setGrayscale(getApplicationContext(), true);
+                    break;
+                case "grayscale_off":
+                    ToggleUtils.setGrayscale(getApplicationContext(), false);
+                    break;
+                case "toggle_cine_mode":
+                    op.edit().putBoolean(KEY_CINE_MODE, !op.getBoolean(KEY_CINE_MODE, false)).apply();
+                    toggleCineMode();
+                    break;
+                case "black_screen":
+                    if (isBlackScreenActive) dismissBlackScreen();
+                    else showBlackScreen();
+                    break;
+                case "pause_screen_off":
+                    pauseMediaAndBlackScreen();
+                    break;
+                case "toggle_clock":
+                    toggleClock();
+                    break;
+                case "toggle_still_watching":
+                    toggleStillWatching();
+                    break;
+                case "toggle_night_schedule":
+                    op.edit().putBoolean(KEY_NIGHT_SCHEDULE, !op.getBoolean(KEY_NIGHT_SCHEDULE, false)).apply();
+                    checkAndApplyNightSchedule();
+                    break;
+                case "toggle_oled_saver":
+                    op.edit().putBoolean(KEY_OLED_SAVER, !op.getBoolean(KEY_OLED_SAVER, false)).apply();
+                    updateOledSaver();
+                    break;
+                case "toggle_mindful_delay":
+                    op.edit().putBoolean(KEY_MINDFUL_DELAY, !op.getBoolean(KEY_MINDFUL_DELAY, false)).apply();
+                    break;
+                case "toggle_adb_wifi":
+                    toggleAdbWifiDebug();
+                    break;
+                case "adb_wifi_on":
+                    if (!ToggleUtils.isAdbWifiEnabled(getApplicationContext())) toggleAdbWifiDebug();
+                    break;
+                case "adb_wifi_off":
+                    if (ToggleUtils.isAdbWifiEnabled(getApplicationContext())) toggleAdbWifiDebug();
+                    break;
+                case "open_ai_summary":
+                    openAiSummary();
+                    break;
+                case "query_ai_summary": {
+                    String q = body != null ? body.optString("query", "").trim() : "";
+                    if (!q.isEmpty()) {
+                        com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().executeCustomQuery(this, q);
+                    } else {
+                        openAiSummary();
+                    }
+                    break;
+                }
+                case "translate_screen":
+                    triggerScreenTranslation();
+                    break;
+                case "open_text_translator":
+                    openTextTranslator();
+                    break;
+                case "toggle_vot":
+                    toggleVotDubbing();
+                    break;
+                case "frame_step": {
+                    int steps = body != null ? body.optInt("steps", 1) : 1;
+                    handleRapidFrameStep(steps >= 0 ? 1 : -1);
+                    break;
+                }
+                case "toggle_frame_hud":
+                    toggleFrameStepHud();
+                    break;
+                case "toggle_speed":
+                    togglePlaybackSpeed();
+                    break;
+                case "skip_prev":
+                    skipToPreviousVideo();
+                    break;
+                case "skip_next":
+                    skipToNextVideo();
+                    break;
+                case "play_pause":
+                    toggleMediaPlayback();
+                    break;
+                case "open_quick_menu":
+                    openQuickMenu();
+                    break;
+                case "system_info":
+                    showSystemInfoOverlay();
+                    break;
+                case "open_settings":
+                    openSystemSettings();
+                    break;
+                case "open_bluetooth":
+                    openBluetoothSettings();
+                    break;
+                case "open_dev_options":
+                    openDeveloperOptions();
+                    break;
+                case "open_google_home":
+                    openGoogleHome();
+                    break;
+                case "recents":
+                    performGlobalAction(GLOBAL_ACTION_RECENTS);
+                    break;
+                case "reboot":
+                    rebootDevice();
+                    break;
+                case "show_osd": {
+                    String msg = body != null ? body.optString("message", "").trim() : "";
+                    if (!msg.isEmpty()) showOsdMessage(msg);
+                    break;
+                }
+                case "test_still_watching_beep":
+                    playStillWatchingBeep();
+                    break;
+                case "test_mindful_delay":
+                    showMindfulDelayOverlay("YouTube (Test)", "test", 10);
+                    break;
+                case "test_brightness_hud":
+                    handleAction("ACTION_SHOW_BRIGHTNESS_HUD", null);
+                    break;
+                case "test_vot_voice":
+                    com.nitsutech.omnitv.vot.VotManager.getInstance(this).testVoiceAndDucking();
+                    break;
+                case "clear_mindful_sessions":
+                    authorizedSessions.clear();
+                    break;
+                case "launch_smarttube":
+                    launchSmartTube();
+                    break;
+                case "launch_app": {
+                    String pkg = body != null ? body.optString("packageName", "").trim() : "";
+                    if (pkg.contains("smarttube") || "com.teamsmart.videomanager.tv".equals(pkg)) {
+                        launchSmartTube();
+                    } else if (!pkg.isEmpty()) {
+                        Intent launch = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+                        if (launch == null) {
+                            launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                        }
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                            startActivity(launch);
+                        } else {
+                            recognized[0] = false;
+                        }
+                    } else {
+                        recognized[0] = false;
+                    }
+                    break;
+                }
+                case "find_my_remote": {
+                    boolean activate = body == null || body.optBoolean("activate", true);
+                    RemoteFinderHelper.TriggerResult fr = RemoteFinderHelper.trigger(this, activate);
+                    if (fr.ok) {
+                        methodOut[0] = "ble_gatt";
+                    } else {
+                        recognized[0] = false;
+                        methodOut[0] = fr.error;
+                    }
+                    break;
+                }
+                case "toggle_find_my_remote": {
+                    boolean nextActivate = !RemoteFinderHelper.isRinging();
+                    RemoteFinderHelper.TriggerResult fr = RemoteFinderHelper.trigger(this, nextActivate);
+                    if (fr.ok) {
+                        methodOut[0] = "ble_gatt";
+                    } else {
+                        recognized[0] = false;
+                        methodOut[0] = fr.error;
+                    }
+                    break;
+                }
+                case "stop_find_my_remote": {
+                    RemoteFinderHelper.TriggerResult fr = RemoteFinderHelper.trigger(this, false);
+                    if (fr.ok) {
+                        methodOut[0] = "ble_gatt";
+                    } else {
+                        recognized[0] = false;
+                        methodOut[0] = fr.error;
+                    }
+                    break;
+                }
+                default:
+                    recognized[0] = false;
+                    break;
+            }
+        });
+        try {
+            if (!recognized[0]) {
+                res.put("ok", false);
+                res.put("error", methodOut[0] != null ? methodOut[0] : "UNKNOWN_ACTION");
+                return res;
+            }
+            JSONObject state = buildRemoteStateJson();
+            state.put("ok", true);
+            state.put("action", action);
+            if (methodOut[0] != null) {
+                state.put("method", methodOut[0]);
+            }
+            return state;
+        } catch (Exception ignored) {
+        }
+        return res;
+    }
+
+    public JSONObject buildRemoteStateJson() {
+        JSONObject obj = new JSONObject();
+        try {
+            SharedPreferences op = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+            SharedPreferences tp = getSharedPreferences(SleepTimerService.PREFS_NAME, MODE_PRIVATE);
+
+            obj.put("ok", true);
+            obj.put("model", Build.MODEL != null ? Build.MODEL : "Android TV");
+            obj.put("device", Build.DEVICE != null ? Build.DEVICE : "");
+            obj.put("remoteFinderSupported", RemoteFinderHelper.isSupported(this));
+            obj.put("remoteFinderRinging", RemoteFinderHelper.isRinging());
+            obj.put("androidVersion", Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "");
+            obj.put("sdk", Build.VERSION.SDK_INT);
+            obj.put("ip", ToggleUtils.getLocalIpAddress(this));
+            obj.put("port", RemoteApiManager.getPort(this));
+            obj.put("foregroundPackage", RemoteApiManager.getForegroundPackage());
+
+            obj.put("brightnessMode", RemoteApiManager.getBrightnessMode(this));
+            obj.put("canWriteSystemSettings", RemoteApiManager.canWriteSystemBrightness(this));
+            obj.put("systemBrightnessPct", RemoteApiManager.getSystemBrightnessPct(this));
+            obj.put("dimmerEnabled", op.getBoolean(KEY_DIMMER, false) || isDimmerActive);
+            obj.put("dimmerPct", op.getInt("dimmer_brightness_pct", 50));
+            obj.put("brightnessLevels", op.getString("brightness_levels_list", "80,50,20"));
+
+            int blPct = op.getInt("blue_light_pct", 50);
+            obj.put("blueLightEnabled", op.getBoolean(KEY_BLUE_LIGHT, false) || isBlueLightActive);
+            obj.put("blueLightPct", blPct);
+            obj.put("blueLightDisplayPct", Math.round(blPct) / 10.0);
+
+            obj.put("grayscaleEnabled", ToggleUtils.isGrayscaleEnabled(this));
+            obj.put("cineModeEnabled", op.getBoolean(KEY_CINE_MODE, false));
+            obj.put("blackScreenActive", isBlackScreenActive);
+            obj.put("clockEnabled", op.getBoolean(KEY_CLOCK, false) || isClockActive);
+            obj.put("oledSaverEnabled", op.getBoolean(KEY_OLED_SAVER, false));
+            obj.put("oledMinutes", op.getInt(KEY_OLED_MINUTES, 5));
+            obj.put("oledMode", op.getInt(KEY_OLED_MODE, 0));
+            obj.put("nightScheduleEnabled", op.getBoolean(KEY_NIGHT_SCHEDULE, false));
+            obj.put("nightStart", op.getInt(KEY_NIGHT_START, 22));
+            obj.put("nightEnd", op.getInt(KEY_NIGHT_END, 7));
+            obj.put("nightBlueLight", op.getInt(KEY_NIGHT_BLUE_LIGHT, 40));
+            obj.put("nightDimmer", op.getInt(KEY_NIGHT_DIMMER, 50));
+            obj.put("autoBrightnessEnabled", AutoBrightnessSchedule.isGlobalEnabled(op));
+            obj.put("stillWatchingEnabled", op.getBoolean(KEY_STILL_WATCHING, false));
+            obj.put("stillWatchingIntervalMin", op.getInt(KEY_STILL_WATCHING_INTERVAL, 60));
+            obj.put("mindfulDelayEnabled", op.getBoolean(KEY_MINDFUL_DELAY, false));
+            obj.put("mindfulDelaySeconds", op.getInt("mindful_delay_seconds", 60));
+
+            long endTime = tp.getLong(SleepTimerService.KEY_END_TIME, 0L);
+            long remMs = endTime - System.currentTimeMillis();
+            obj.put("sleepTimerRemainingSec", (endTime > 0 && remMs > 0) ? (int) (remMs / 1000L) : 0);
+            obj.put("scheduledSleepSummary", ScheduledSleepReceiver.getActiveAlarmsSummary(this));
+
+            boolean adbOn = ToggleUtils.isAdbWifiEnabled(this);
+            obj.put("adbWifiEnabled", adbOn);
+            String adbEndpoint = adbOn ? ToggleUtils.getCachedAdbWifiEndpoint(this) : "";
+            obj.put("adbWifiEndpoint", adbEndpoint != null ? adbEndpoint : "");
+
+            obj.put("votEnabled", op.getBoolean(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_ENABLED, false));
+            obj.put("votSourceLang", op.getString(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_SOURCE_LANG, "auto"));
+            obj.put("votTargetLang", op.getString(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_TARGET_LANG, "es"));
+            obj.put("votSpeechRate", op.getFloat(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_SPEECH_RATE, 2.0f));
+            obj.put("votDuckingMode", op.getInt(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_DUCKING_MODE, 0));
+
+            int aiProvider = op.getInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_PROVIDER, 0);
+            obj.put("aiProvider", aiProvider);
+            String aiModel = aiProvider == 0
+                    ? op.getString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_GEMINI_MODEL, com.nitsutech.omnitv.ai.AiSummaryEngine.DEFAULT_GEMINI_MODEL)
+                    : op.getString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_OPENROUTER_MODEL, com.nitsutech.omnitv.ai.AiSummaryEngine.DEFAULT_OPENROUTER_MODEL);
+            obj.put("aiModel", aiModel);
+            obj.put("aiGeminiKeySet", !op.getString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_GEMINI_KEY, "").trim().isEmpty());
+            obj.put("aiOpenRouterKeySet", !op.getString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_OPENROUTER_KEY, "").trim().isEmpty());
+            obj.put("language", I18n.getLanguage(this));
+        } catch (Exception e) {
+            Log.e(TAG, "Error building remote state json", e);
+        }
+        return obj;
+    }
+
+    public JSONObject buildRemoteConfigJson() {
+        JSONObject obj = buildRemoteStateJson();
+        try {
+            SharedPreferences op = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+            SharedPreferences cp = getSharedPreferences("cine_prefs", MODE_PRIVATE);
+            obj.put("cineBlueLight", cp.getBoolean("cine_blue_light", true));
+            obj.put("cineDimmer", cp.getBoolean("cine_dimmer", false));
+            obj.put("cineTimerMin", cp.getInt("cine_timer", 0));
+
+            JSONObject cinePrefs = new JSONObject();
+            cinePrefs.put("cine_blue_light", cp.getBoolean("cine_blue_light", true));
+            cinePrefs.put("cine_dimmer", cp.getBoolean("cine_dimmer", false));
+            cinePrefs.put("cine_timer", cp.getInt("cine_timer", 0));
+            obj.put("cinePrefs", cinePrefs);
+
+            JSONObject prefsObj = new JSONObject();
+            for (Map.Entry<String, ?> entry : op.getAll().entrySet()) {
+                String k = entry.getKey();
+                if (k == null) continue;
+                if ("ai_gemini_key".equals(k) || "vot_openrouter_key".equals(k)
+                        || RemoteApiManager.KEY_TOKEN.equals(k)
+                        || k.startsWith("cached_")) {
+                    continue;
+                }
+                Object v = entry.getValue();
+                if (v instanceof Boolean || v instanceof Integer || v instanceof Long
+                        || v instanceof Float || v instanceof Double || v instanceof String) {
+                    prefsObj.put(k, v);
+                }
+            }
+            obj.put("prefs", prefsObj);
+
+            JSONArray autoArr = new JSONArray();
+            for (AutoBrightnessSchedule rule : AutoBrightnessSchedule.loadSchedules(op)) {
+                JSONObject r = new JSONObject();
+                r.put("id", rule.id);
+                r.put("enabled", rule.enabled);
+                r.put("startMinutes", rule.startMinutes);
+                r.put("endMinutes", rule.endMinutes);
+                r.put("useFirstLevel", rule.useFirstLevel);
+                r.put("brightnessPct", rule.brightnessPct);
+                autoArr.put(r);
+            }
+            obj.put("autoBrightnessSchedules", autoArr);
+
+            JSONArray alarmArr = new JSONArray();
+            for (ScheduledSleepReceiver.SleepAlarm alarm : ScheduledSleepReceiver.loadAlarms(this)) {
+                alarmArr.put(alarm.toJson());
+            }
+            obj.put("scheduledSleepAlarms", alarmArr);
+            obj.put("scheduledSleepPromptSec", op.getInt("scheduled_sleep_prompt_sec", 60));
+
+            JSONArray actionsArr = new JSONArray();
+            String[] actionNames = I18n.getActionNames(this);
+            if (actionNames != null) {
+                for (String name : actionNames) {
+                    actionsArr.put(name);
+                }
+            }
+            obj.put("actionNames", actionsArr);
+            obj.put("hasAiGeminiKey", !op.getString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_GEMINI_KEY, "").trim().isEmpty());
+            obj.put("hasAiOpenRouterKey", !op.getString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_OPENROUTER_KEY, "").trim().isEmpty());
+        } catch (Exception e) {
+            Log.e(TAG, "Error building remote config json", e);
+        }
+        return obj;
+    }
+
+    public JSONObject applyRemoteConfigJson(JSONObject cfg) {
+        if (cfg != null) {
+            runOnServiceThreadSync(() -> {
+                SharedPreferences op = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+                SharedPreferences.Editor ed = op.edit();
+
+                JSONObject rawPrefs = cfg.optJSONObject("prefs");
+                boolean touchedClock = false;
+                boolean touchedNight = false;
+                boolean touchedOled = false;
+                boolean touchedStill = false;
+                boolean touchedVot = false;
+                boolean touchedCombos = false;
+                boolean touchedSleep = false;
+
+                if (rawPrefs != null) {
+                    java.util.Iterator<String> keys = rawPrefs.keys();
+                    while (keys.hasNext()) {
+                        String k = keys.next();
+                        if (k == null || RemoteApiManager.KEY_TOKEN.equals(k)
+                                || "ai_gemini_key".equals(k) || "vot_openrouter_key".equals(k)) {
+                            continue;
+                        }
+                        Object val = rawPrefs.opt(k);
+                        if (val instanceof Boolean) {
+                            ed.putBoolean(k, (Boolean) val);
+                        } else if (val instanceof Number) {
+                            if (k.endsWith("_float") || "vot_speech_rate".equals(k) || "vot_tts_volume".equals(k)) {
+                                ed.putFloat(k, ((Number) val).floatValue());
+                            } else {
+                                ed.putInt(k, ((Number) val).intValue());
+                            }
+                        } else if (val instanceof String) {
+                            ed.putString(k, (String) val);
+                        }
+                        if (k.startsWith("clock_") || KEY_CLOCK.equals(k)) touchedClock = true;
+                        if (k.startsWith("night_")) touchedNight = true;
+                        if (k.startsWith("oled_")) touchedOled = true;
+                        if (k.startsWith("still_watching")) touchedStill = true;
+                        if (k.startsWith("vot_")) touchedVot = true;
+                        if (k.startsWith("btn_combos") || k.startsWith("combo_") || k.startsWith("btn_")) touchedCombos = true;
+                        if (k.startsWith("scheduled_sleep")) touchedSleep = true;
+                    }
+                }
+
+                if (cfg.has("aiGeminiKey")) {
+                    String gKey = cfg.optString("aiGeminiKey", "").trim();
+                    if (!gKey.isEmpty()) ed.putString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_GEMINI_KEY, gKey);
+                }
+                if (cfg.has("aiOpenRouterKey")) {
+                    String orKey = cfg.optString("aiOpenRouterKey", "").trim();
+                    if (!orKey.isEmpty()) ed.putString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_OPENROUTER_KEY, orKey);
+                }
+
+                if (cfg.has("brightnessMode")) {
+                    RemoteApiManager.setBrightnessMode(this, cfg.optInt("brightnessMode", 0));
+                }
+                if (cfg.has("brightnessLevels")) {
+                    String levels = cfg.optString("brightnessLevels", "").trim();
+                    if (!levels.isEmpty()) {
+                        ed.putString("brightness_levels_list", levels);
+                    }
+                }
+                if (cfg.has("nightScheduleEnabled")) {
+                    ed.putBoolean(KEY_NIGHT_SCHEDULE, cfg.optBoolean("nightScheduleEnabled"));
+                    touchedNight = true;
+                }
+                if (cfg.has("nightStart")) {
+                    ed.putInt(KEY_NIGHT_START, Math.max(0, Math.min(23, cfg.optInt("nightStart", 22))));
+                    touchedNight = true;
+                }
+                if (cfg.has("nightEnd")) {
+                    ed.putInt(KEY_NIGHT_END, Math.max(0, Math.min(23, cfg.optInt("nightEnd", 7))));
+                    touchedNight = true;
+                }
+                if (cfg.has("nightBlueLight")) {
+                    ed.putInt(KEY_NIGHT_BLUE_LIGHT, Math.max(0, Math.min(800, cfg.optInt("nightBlueLight", 40))));
+                    touchedNight = true;
+                }
+                if (cfg.has("nightDimmer")) {
+                    ed.putInt(KEY_NIGHT_DIMMER, Math.max(1, Math.min(100, cfg.optInt("nightDimmer", 50))));
+                    touchedNight = true;
+                }
+                if (cfg.has("autoBrightnessEnabled")) {
+                    AutoBrightnessSchedule.setGlobalEnabled(op, cfg.optBoolean("autoBrightnessEnabled"));
+                }
+                if (cfg.has("oledSaverEnabled")) {
+                    ed.putBoolean(KEY_OLED_SAVER, cfg.optBoolean("oledSaverEnabled"));
+                    touchedOled = true;
+                }
+                if (cfg.has("oledMinutes")) {
+                    ed.putInt(KEY_OLED_MINUTES, Math.max(1, Math.min(120, cfg.optInt("oledMinutes", 5))));
+                    touchedOled = true;
+                }
+                if (cfg.has("oledMode")) {
+                    ed.putInt(KEY_OLED_MODE, cfg.optInt("oledMode", 0) == 1 ? 1 : 0);
+                    touchedOled = true;
+                }
+                if (cfg.has("stillWatchingEnabled")) {
+                    ed.putBoolean(KEY_STILL_WATCHING, cfg.optBoolean("stillWatchingEnabled"));
+                    touchedStill = true;
+                }
+                if (cfg.has("stillWatchingIntervalMin")) {
+                    ed.putInt(KEY_STILL_WATCHING_INTERVAL, Math.max(5, Math.min(360, cfg.optInt("stillWatchingIntervalMin", 60))));
+                    touchedStill = true;
+                }
+                if (cfg.has("mindfulDelayEnabled")) {
+                    ed.putBoolean(KEY_MINDFUL_DELAY, cfg.optBoolean("mindfulDelayEnabled"));
+                }
+                if (cfg.has("mindfulDelaySeconds")) {
+                    ed.putInt("mindful_delay_seconds", Math.max(5, Math.min(300, cfg.optInt("mindfulDelaySeconds", 60))));
+                }
+                if (cfg.has("scheduledSleepPromptSec")) {
+                    ed.putInt("scheduled_sleep_prompt_sec", Math.max(0, Math.min(300, cfg.optInt("scheduledSleepPromptSec", 60))));
+                    touchedSleep = true;
+                }
+                if (cfg.has("votEnabled")) {
+                    ed.putBoolean(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_ENABLED, cfg.optBoolean("votEnabled"));
+                    touchedVot = true;
+                }
+                if (cfg.has("votSourceLang")) {
+                    ed.putString(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_SOURCE_LANG, cfg.optString("votSourceLang", "auto"));
+                    touchedVot = true;
+                }
+                if (cfg.has("votTargetLang")) {
+                    ed.putString(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_TARGET_LANG, cfg.optString("votTargetLang", "es"));
+                    touchedVot = true;
+                }
+                if (cfg.has("votSpeechRate")) {
+                    float rate = (float) cfg.optDouble("votSpeechRate", 2.0);
+                    ed.putFloat(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_SPEECH_RATE, Math.max(0.8f, Math.min(2.5f, rate)));
+                    touchedVot = true;
+                }
+                if (cfg.has("votDuckingMode")) {
+                    ed.putInt(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_DUCKING_MODE, Math.max(0, Math.min(2, cfg.optInt("votDuckingMode", 0))));
+                    touchedVot = true;
+                }
+                if (cfg.has("aiProvider")) {
+                    ed.putInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_PROVIDER, cfg.optInt("aiProvider", 0) == 1 ? 1 : 0);
+                }
+                if (cfg.has("aiModel")) {
+                    String model = cfg.optString("aiModel", "").trim();
+                    if (!model.isEmpty()) {
+                        int prov = cfg.has("aiProvider") ? cfg.optInt("aiProvider", 0)
+                                : op.getInt(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_AI_PROVIDER, 0);
+                        if (prov == 0) {
+                            ed.putString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_GEMINI_MODEL, model);
+                        } else {
+                            ed.putString(com.nitsutech.omnitv.ai.AiSummaryEngine.KEY_OPENROUTER_MODEL, model);
+                        }
+                    }
+                }
+                if (cfg.has("language")) {
+                    String lang = cfg.optString("language", "en").trim();
+                    if ("es".equalsIgnoreCase(lang) || "en".equalsIgnoreCase(lang)) {
+                        I18n.setLanguage(this, lang.toLowerCase(Locale.US));
+                    }
+                }
+                ed.apply();
+
+                JSONObject cinePrefsObj = cfg.optJSONObject("cinePrefs");
+                if (cinePrefsObj != null || cfg.has("cineBlueLight") || cfg.has("cineDimmer") || cfg.has("cineTimerMin")) {
+                    SharedPreferences cp = getSharedPreferences("cine_prefs", MODE_PRIVATE);
+                    SharedPreferences.Editor ced = cp.edit();
+                    if (cinePrefsObj != null) {
+                        if (cinePrefsObj.has("cine_blue_light")) ced.putBoolean("cine_blue_light", cinePrefsObj.optBoolean("cine_blue_light"));
+                        if (cinePrefsObj.has("cine_dimmer")) ced.putBoolean("cine_dimmer", cinePrefsObj.optBoolean("cine_dimmer"));
+                        if (cinePrefsObj.has("cine_timer")) ced.putInt("cine_timer", Math.max(0, Math.min(240, cinePrefsObj.optInt("cine_timer", 0))));
+                    }
+                    if (cfg.has("cineBlueLight")) ced.putBoolean("cine_blue_light", cfg.optBoolean("cineBlueLight"));
+                    if (cfg.has("cineDimmer")) ced.putBoolean("cine_dimmer", cfg.optBoolean("cineDimmer"));
+                    if (cfg.has("cineTimerMin")) ced.putInt("cine_timer", Math.max(0, Math.min(240, cfg.optInt("cineTimerMin", 0))));
+                    ced.apply();
+                }
+
+                JSONArray autoArr = cfg.optJSONArray("autoBrightnessSchedules");
+                if (autoArr != null) {
+                    List<AutoBrightnessSchedule> list = new ArrayList<>();
+                    for (int i = 0; i < autoArr.length(); i++) {
+                        JSONObject r = autoArr.optJSONObject(i);
+                        if (r == null) continue;
+                        list.add(new AutoBrightnessSchedule(
+                                r.optString("id", ""),
+                                r.optBoolean("enabled", true),
+                                r.optInt("startMinutes", 480),
+                                r.optInt("endMinutes", 1140),
+                                r.optBoolean("useFirstLevel", false),
+                                r.optInt("brightnessPct", 80),
+                                ""
+                        ));
+                    }
+                    AutoBrightnessSchedule.saveSchedules(op, list);
+                    checkAutoBrightnessSchedules();
+                }
+
+                JSONArray alarmArr = cfg.optJSONArray("scheduledSleepAlarms");
+                if (alarmArr != null) {
+                    List<ScheduledSleepReceiver.SleepAlarm> alarms = new ArrayList<>();
+                    for (int i = 0; i < alarmArr.length(); i++) {
+                        ScheduledSleepReceiver.SleepAlarm a = ScheduledSleepReceiver.SleepAlarm.fromJson(alarmArr.optJSONObject(i));
+                        if (a != null) alarms.add(a);
+                    }
+                    ScheduledSleepReceiver.saveAlarms(this, alarms);
+                    touchedSleep = true;
+                }
+
+                if (touchedSleep) {
+                    ScheduledSleepReceiver.scheduleNextAlarm(this);
+                }
+                if (touchedNight) {
+                    checkAndApplyNightSchedule();
+                }
+                if (touchedOled) {
+                    updateOledSaver();
+                }
+                if (touchedStill) {
+                    updateStillWatching();
+                }
+                if (touchedClock) {
+                    boolean wantClock = op.getBoolean(KEY_CLOCK, false);
+                    if (wantClock) {
+                        if (isClockActive) hideClockOverlay();
+                        showClockOverlay();
+                    } else if (isClockActive) {
+                        hideClockOverlay();
+                    }
+                }
+                if (touchedCombos) {
+                    updateCombosEnabled(op.getBoolean("btn_combos_enabled", true));
+                }
+                if (touchedVot) {
+                    com.nitsutech.omnitv.vot.VotManager vot = com.nitsutech.omnitv.vot.VotManager.getInstance(this);
+                    vot.loadPreferences();
+                    if (cfg.has("votEnabled")) {
+                        vot.setEnabled(cfg.optBoolean("votEnabled"));
+                    } else if (rawPrefs != null && rawPrefs.has(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_ENABLED)) {
+                        vot.setEnabled(rawPrefs.optBoolean(com.nitsutech.omnitv.vot.VotManager.KEY_VOT_ENABLED));
+                    }
+                }
+            });
+        }
+        return buildRemoteConfigJson();
     }
 
     private void dismissTranslationOverlay() {

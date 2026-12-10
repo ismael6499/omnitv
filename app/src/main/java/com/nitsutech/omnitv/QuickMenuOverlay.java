@@ -42,7 +42,7 @@ public class QuickMenuOverlay {
         "pause_screen_off", "scheduled_sleep", "cycle_brightness", "mindful_delay", "still_watching",
         "night_schedule", "oled_saver", "vot", "trigger_ai_summary", "ai_summary", "trigger_comments", "trigger_translate", "translate", "trigger_speed", "button_combos",
         "config_mute", "config_youtube_190", "config_youtube_189",
-        "developer_options", "adb_wifi", "language"
+        "developer_options", "adb_wifi", "remote_api", "language"
     };
 
     public static final int TOTAL_ACTIONS = 41;
@@ -309,6 +309,14 @@ public class QuickMenuOverlay {
     private TextView btnAiOpenrouterRejectedModels;
     private TextView btnAiApiHelp;
     private TextView btnAiApply;
+
+    // Remote Control LAN (HTTP API) Panel Fields
+    private LinearLayout panelRemoteApi;
+    private TextView btnRemoteApiToggle, txtRemoteApiEndpoint, txtRemoteApiPort;
+    private TextView btnRemoteApiPortDec, btnRemoteApiPortInc;
+    private TextView txtRemoteApiToken, btnRemoteApiShowToken, btnRemoteApiRegenToken;
+    private TextView btnRemoteApiBrightnessMode, btnRemoteApiSysPerm, btnRemoteApiDone;
+    private boolean remoteApiTokenVisible = false;
 
     // Clock Config Panel Fields
     private LinearLayout panelClockConfig;
@@ -861,6 +869,19 @@ public class QuickMenuOverlay {
         btnAiApiHelp                 = rootView.findViewById(R.id.btn_ai_api_help);
         btnAiApply                   = rootView.findViewById(R.id.btn_ai_apply);
 
+        panelRemoteApi               = rootView.findViewById(R.id.panel_remote_api);
+        btnRemoteApiToggle           = rootView.findViewById(R.id.btn_remote_api_toggle);
+        txtRemoteApiEndpoint         = rootView.findViewById(R.id.txt_remote_api_endpoint);
+        btnRemoteApiPortDec          = rootView.findViewById(R.id.btn_remote_api_port_dec);
+        txtRemoteApiPort             = rootView.findViewById(R.id.txt_remote_api_port);
+        btnRemoteApiPortInc          = rootView.findViewById(R.id.btn_remote_api_port_inc);
+        txtRemoteApiToken            = rootView.findViewById(R.id.txt_remote_api_token);
+        btnRemoteApiShowToken        = rootView.findViewById(R.id.btn_remote_api_show_token);
+        btnRemoteApiRegenToken       = rootView.findViewById(R.id.btn_remote_api_regen_token);
+        btnRemoteApiBrightnessMode   = rootView.findViewById(R.id.btn_remote_api_brightness_mode);
+        btnRemoteApiSysPerm          = rootView.findViewById(R.id.btn_remote_api_sys_perm);
+        btnRemoteApiDone             = rootView.findViewById(R.id.btn_remote_api_done);
+
         setupSubPanelListeners();
     }
 
@@ -1101,6 +1122,7 @@ public class QuickMenuOverlay {
             case "button_combos_config": return panelButtonCombos;
             case "vot_config": return panelVotConfig;
             case "ai_summary_config": return panelAiSummaryConfig;
+            case "remote_api": return panelRemoteApi;
             default: return panelButtonConfig;
         }
     }
@@ -3326,6 +3348,86 @@ public class QuickMenuOverlay {
                 }
             });
         }
+        if (btnRemoteApiToggle != null) {
+            btnRemoteApiToggle.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    boolean next = !RemoteApiManager.isEnabled(context);
+                    RemoteApiManager.setEnabled(context, next);
+                    sendServiceAction(next ? "ACTION_START_REMOTE_API" : "ACTION_STOP_REMOTE_API");
+                    updateRemoteApiPanel();
+                    buildMenu();
+                }
+            });
+        }
+        setupAutoRepeatStepButton(btnRemoteApiPortDec, -1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                int next = RemoteApiManager.clampPort(RemoteApiManager.getPort(context) + step);
+                RemoteApiManager.setPort(context, next);
+                sendServiceAction("ACTION_RESTART_REMOTE_API");
+                updateRemoteApiPanel();
+                buildMenu();
+            }
+        });
+        setupAutoRepeatStepButton(btnRemoteApiPortInc, 1, new StepAdjuster() {
+            @Override public void adjust(int step) {
+                int next = RemoteApiManager.clampPort(RemoteApiManager.getPort(context) + step);
+                RemoteApiManager.setPort(context, next);
+                sendServiceAction("ACTION_RESTART_REMOTE_API");
+                updateRemoteApiPanel();
+                buildMenu();
+            }
+        });
+        if (btnRemoteApiShowToken != null) {
+            btnRemoteApiShowToken.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    remoteApiTokenVisible = !remoteApiTokenVisible;
+                    updateRemoteApiPanel();
+                }
+            });
+        }
+        if (btnRemoteApiRegenToken != null) {
+            btnRemoteApiRegenToken.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    RemoteApiManager.regenerateToken(context);
+                    remoteApiTokenVisible = true;
+                    ButtonMappingService.showOsdToast(context, I18n.get(context, R.string.remote_api_token_regenerated));
+                    updateRemoteApiPanel();
+                }
+            });
+        }
+        if (btnRemoteApiBrightnessMode != null) {
+            btnRemoteApiBrightnessMode.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    int next = (RemoteApiManager.getBrightnessMode(context) + 1) % 3;
+                    RemoteApiManager.setBrightnessMode(context, next);
+                    updateRemoteApiPanel();
+                }
+            });
+        }
+        if (btnRemoteApiSysPerm != null) {
+            btnRemoteApiSysPerm.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                        try {
+                            Intent intent = new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS);
+                            intent.setData(android.net.Uri.parse("package:" + context.getPackageName()));
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            context.startActivity(intent);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    dismiss();
+                }
+            });
+        }
+        if (btnRemoteApiDone != null) {
+            btnRemoteApiDone.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    closeSubPanels();
+                    buildMenu();
+                }
+            });
+        }
         if (btnAiApply != null) {
             btnAiApply.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -4109,6 +4211,7 @@ public class QuickMenuOverlay {
         if (panelButtonCombos != null) panelButtonCombos.setVisibility(View.GONE);
         if (panelVotConfig != null) panelVotConfig.setVisibility(View.GONE);
         if (panelAiSummaryConfig != null) panelAiSummaryConfig.setVisibility(View.GONE);
+        if (panelRemoteApi != null) panelRemoteApi.setVisibility(View.GONE);
         if (panelQuickBrightnessSlider != null) panelQuickBrightnessSlider.setVisibility(View.GONE);
         openSubPanel = null;
         configuringButton = null;
@@ -4494,6 +4597,20 @@ public class QuickMenuOverlay {
                     if (btnVotMasterToggle != null) btnVotMasterToggle.requestFocus();
                 }
                 break;
+            case "remote_api":
+                if ("remote_api".equals(openSubPanel)) {
+                    closeSubPanels();
+                    buildMenu();
+                } else {
+                    closeSubPanels();
+                    buildMenu();
+                    if (panelRemoteApi != null) panelRemoteApi.setVisibility(View.VISIBLE);
+                    openSubPanel = "remote_api";
+                    menuContainer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                    updateRemoteApiPanel();
+                    if (btnRemoteApiToggle != null) btnRemoteApiToggle.requestFocus();
+                }
+                break;
             case "trigger_ai_summary":
                 dismiss();
                 com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().show(context);
@@ -4609,6 +4726,12 @@ public class QuickMenuOverlay {
             case "config_mute":        return I18n.get(context, R.string.menu_config_mute);
             case "config_youtube_190": return I18n.get(context, R.string.menu_config_youtube_190);
             case "config_youtube_189": return I18n.get(context, R.string.menu_config_youtube_189);
+            case "remote_api": {
+                boolean on = RemoteApiManager.isEnabled(context);
+                String base = I18n.get(context, R.string.menu_remote_api);
+                if (!on) return fmtToggle(base, false);
+                return base + "   [ON · :" + RemoteApiManager.getPort(context) + "]";
+            }
             case "language": {
                 String cur = I18n.getLanguage(context);
                 String langName = I18n.LANG_SPANISH.equalsIgnoreCase(cur) ? "Español" : "English";
@@ -4641,7 +4764,7 @@ public class QuickMenuOverlay {
             case "screen_off": case "pause_screen_off": case "scheduled_sleep":
                 return 2;
             case "google_home": case "bluetooth": case "system_info": case "reboot":
-            case "system_menu": case "developer_options": case "adb_wifi": case "language":
+            case "system_menu": case "developer_options": case "adb_wifi": case "remote_api": case "language":
                 return 3;
             default:
                 return 4;
@@ -6176,6 +6299,41 @@ public class QuickMenuOverlay {
         if (txtNightBlueLight != null) txtNightBlueLight.setText(blueLight + "%");
         if (txtNightDimmer != null) txtNightDimmer.setText(dimmer + "%");
         if (btnApplyNightSchedule != null) btnApplyNightSchedule.setText(active ? I18n.get(context, R.string.night_apply_disable) : I18n.get(context, R.string.night_apply_enable));
+    }
+
+    private void updateRemoteApiPanel() {
+        boolean enabled = RemoteApiManager.isEnabled(context);
+        int port = RemoteApiManager.getPort(context);
+        String ip = ToggleUtils.getLocalIpAddress(context);
+        if (ip == null || ip.isEmpty()) ip = "0.0.0.0";
+        String token = RemoteApiManager.ensureToken(context);
+
+        if (btnRemoteApiToggle != null) {
+            btnRemoteApiToggle.setText(I18n.get(context, R.string.remote_api_toggle,
+                    enabled ? I18n.get(context, R.string.status_enabled) : I18n.get(context, R.string.status_disabled)));
+        }
+        if (txtRemoteApiEndpoint != null) {
+            txtRemoteApiEndpoint.setText(I18n.get(context, R.string.remote_api_endpoint, ip, port));
+        }
+        if (txtRemoteApiPort != null) {
+            txtRemoteApiPort.setText(String.valueOf(port));
+        }
+        if (txtRemoteApiToken != null) {
+            String displayToken = remoteApiTokenVisible ? token : RemoteApiManager.maskToken(token);
+            txtRemoteApiToken.setText(I18n.get(context, R.string.remote_api_token_label, displayToken));
+        }
+        if (btnRemoteApiBrightnessMode != null) {
+            int mode = RemoteApiManager.getBrightnessMode(context);
+            int modeRes = mode == RemoteApiManager.BRIGHTNESS_MODE_SYSTEM ? R.string.remote_api_mode_system
+                    : (mode == RemoteApiManager.BRIGHTNESS_MODE_BOTH ? R.string.remote_api_mode_both : R.string.remote_api_mode_dimmer);
+            btnRemoteApiBrightnessMode.setText(I18n.get(context, R.string.remote_api_brightness_mode, I18n.get(context, modeRes)));
+        }
+        if (btnRemoteApiSysPerm != null) {
+            int mode = RemoteApiManager.getBrightnessMode(context);
+            boolean needPerm = (mode != RemoteApiManager.BRIGHTNESS_MODE_DIMMER)
+                    && !RemoteApiManager.canWriteSystemBrightness(context);
+            btnRemoteApiSysPerm.setVisibility(needPerm ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void updateOledSaverConfigPanel() {

@@ -1612,6 +1612,208 @@
             </com.nitsutech.omnitv.MaxHeightScrollView>
         </LinearLayout>
 
+        <!-- SUBPANEL: Control Remoto LAN (API HTTP) -->
+        <LinearLayout
+            android:id="@+id/panel_remote_api"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="#252830"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:visibility="gone">
+
+            <com.nitsutech.omnitv.MaxHeightScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fadeScrollbars="false"
+                android:scrollbars="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_title_remote_api"
+                        android:textColor="#81D4FA"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp"
+                        android:paddingStart="4dp" />
+
+                    <TextView
+                        android:id="@+id/btn_remote_api_toggle"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:background="@drawable/card_background"
+                        android:text="   Server:  ENABLED"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="12dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:layout_marginBottom="6dp" />
+
+                    <TextView
+                        android:id="@+id/txt_remote_api_endpoint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="   Address:  0.0.0.0:8788"
+                        android:textColor="#A5D6A7"
+                        android:textSize="13sp"
+                        android:paddingStart="12dp"
+                        android:paddingBottom="6dp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginBottom="6dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/remote_api_port_label"
+                            android:textColor="#CCCCCC"
+                            android:textSize="14sp"
+                            android:paddingStart="12dp" />
+
+                        <TextView
+                            android:id="@+id/btn_remote_api_port_dec"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/card_background"
+                            android:text="-"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp"
+                            android:gravity="center"
+                            android:focusable="true"
+                            android:clickable="true" />
+
+                        <TextView
+                            android:id="@+id/txt_remote_api_port"
+                            android:layout_width="68dp"
+                            android:layout_height="wrap_content"
+                            android:text="8788"
+                            android:textColor="#FFFFFF"
+                            android:textSize="14sp"
+                            android:gravity="center" />
+
+                        <TextView
+                            android:id="@+id/btn_remote_api_port_inc"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/card_background"
+                            android:text="+"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp"
+                            android:gravity="center"
+                            android:focusable="true"
+                            android:clickable="true" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/txt_remote_api_token"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="   Token:  ••••"
+                        android:textColor="#FFD54F"
+                        android:textSize="13sp"
+                        android:paddingStart="12dp"
+                        android:paddingBottom="6dp" />
+
+                    <TextView
+                        android:id="@+id/btn_remote_api_show_token"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:background="@drawable/card_background"
+                        android:text="@string/remote_api_toggle_token"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="12dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:layout_marginBottom="4dp" />
+
+                    <TextView
+                        android:id="@+id/btn_remote_api_regen_token"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:background="@drawable/card_background"
+                        android:text="@string/remote_api_regen_token"
+                        android:textColor="#FFB74D"
+                        android:textSize="14sp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="12dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:layout_marginBottom="6dp" />
+
+                    <TextView
+                        android:id="@+id/btn_remote_api_brightness_mode"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:background="@drawable/card_background"
+                        android:text="   Brightness Mode:  Software Dimmer"
+                        android:textColor="#CCCCCC"
+                        android:textSize="14sp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="12dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:layout_marginBottom="4dp" />
+
+                    <TextView
+                        android:id="@+id/btn_remote_api_sys_perm"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="44dp"
+                        android:background="@drawable/card_background"
+                        android:text="@string/remote_api_system_perm"
+                        android:textColor="#FFAB91"
+                        android:textSize="13sp"
+                        android:gravity="center_vertical"
+                        android:padding="10dp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:visibility="gone"
+                        android:layout_marginBottom="6dp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/remote_api_hint"
+                        android:textColor="#9AA0A6"
+                        android:textSize="11sp"
+                        android:padding="6dp"
+                        android:layout_marginBottom="6dp" />
+
+                    <TextView
+                        android:id="@+id/btn_remote_api_done"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:background="@drawable/card_background"
+                        android:text="@string/btn_done"
+                        android:textColor="#4CAF50"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:gravity="center"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:layout_marginBottom="4dp" />
+                </LinearLayout>
+            </com.nitsutech.omnitv.MaxHeightScrollView>
+        </LinearLayout>
+
         <!-- SUBPANEL: Asistente de Video IA (Gemini / OpenRouter) -->
         <LinearLayout
             android:id="@+id/panel_ai_summary_config"

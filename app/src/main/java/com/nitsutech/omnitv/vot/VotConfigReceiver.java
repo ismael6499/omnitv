@@ -71,6 +71,28 @@ public class VotConfigReceiver extends BroadcastReceiver {
             if (q != null && !q.trim().isEmpty()) {
                 com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().executeCustomQuery(context, q.trim());
             }
+        } else if ("com.nitsutech.omnitv.SET_REMOTE_API_TOKEN".equals(action)) {
+            String token = intent.getStringExtra("token");
+            if (token != null && !token.trim().isEmpty()) {
+                com.nitsutech.omnitv.RemoteApiManager.setToken(context, token.trim());
+                Toast.makeText(context, "🔐 Remote API token updated (" + com.nitsutech.omnitv.RemoteApiManager.maskToken(token.trim()) + ")", Toast.LENGTH_LONG).show();
+            }
+        } else if ("com.nitsutech.omnitv.SET_REMOTE_API_PORT".equals(action)) {
+            int port = intent.getIntExtra("port", com.nitsutech.omnitv.RemoteApiManager.DEFAULT_PORT);
+            com.nitsutech.omnitv.RemoteApiManager.setPort(context, port);
+            com.nitsutech.omnitv.ButtonMappingService svc = com.nitsutech.omnitv.ButtonMappingService.instance;
+            if (svc != null) {
+                svc.startOrUpdateRemoteApiServer();
+            }
+            Toast.makeText(context, "📡 Remote API port: " + com.nitsutech.omnitv.RemoteApiManager.getPort(context), Toast.LENGTH_SHORT).show();
+        } else if ("com.nitsutech.omnitv.SET_REMOTE_API_ENABLED".equals(action)) {
+            boolean enabled = intent.getBooleanExtra("enabled", true);
+            com.nitsutech.omnitv.RemoteApiManager.setEnabled(context, enabled);
+            com.nitsutech.omnitv.ButtonMappingService svc = com.nitsutech.omnitv.ButtonMappingService.instance;
+            if (svc != null) {
+                svc.startOrUpdateRemoteApiServer();
+            }
+            Toast.makeText(context, "📡 Remote API: " + (enabled ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
         }
     }
 }

@@ -34,6 +34,7 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -110,6 +111,9 @@
                 <action android:name="com.nitsutech.omnitv.OPEN_AI_SUMMARY" />
                 <action android:name="com.nitsutech.omnitv.QUERY_AI_SUMMARY" />
                 <action android:name="com.nitsutech.omnitv.SET_VOT_SPEECH_RATE" />
+                <action android:name="com.nitsutech.omnitv.SET_REMOTE_API_TOKEN" />
+                <action android:name="com.nitsutech.omnitv.SET_REMOTE_API_PORT" />
+                <action android:name="com.nitsutech.omnitv.SET_REMOTE_API_ENABLED" />
                 <action android:name="com.example.togglegrayscale.SET_OPENROUTER_KEY" />
                 <action android:name="com.example.togglegrayscale.SET_OPENROUTER_MODEL" />
             </intent-filter>
