@@ -37,7 +37,7 @@ Operating as an Accessibility Service, OmniTV adds remote-friendly tools on top 
 ### 🎮 Remote Button Remapper & Multi-Action Engine
 - Intercept and remap remote buttons (Mute, YouTube, TV Input, Color keys, etc.).
 - Supports **Single Click**, **Double Click**, **Triple Click**, **Long Press**, and **Key Combinations**.
-- Assign actions: **Open AI Summary Overlay**, Toggle Quick Menu, Cycle Brightness, Screen Dimmer, Blue Light Filter, Sleep Timer, Take Screenshot, Mute/Unmute, Open Apps, or Translate Subtitles.
+- Assign actions: **Open AI Summary Overlay**, Voice Dictation into the focused app text field, Toggle Quick Menu, Cycle Brightness, Screen Dimmer, Blue Light Filter, Sleep Timer, Take Screenshot, Mute/Unmute, Open Apps, or Translate Subtitles.
 
 ### 🪟 Non-Intrusive Quick Menu Overlay
 - Built using `TYPE_ACCESSIBILITY_OVERLAY` (`FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_IN_SCREEN`).

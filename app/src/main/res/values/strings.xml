@@ -3,7 +3,7 @@
     <string name="app_name">OmniTV</string>
     <string name="accessibility_service_description">All-in-one control center, button remapping, and display utility for Android TV.</string>
 
-    <!-- 33 Action Names -->
+    <!-- 42 Action Names -->
     <string name="action_none">None</string>
     <string name="action_mute">Mute Audio</string>
     <string name="action_grayscale">Grayscale (B/W)</string>
@@ -45,6 +45,21 @@
     <string name="action_toggle_speed">Toggle Playback Speed (SmartTube)</string>
     <string name="action_comments">Text Translator (any app)</string>
     <string name="action_adb_wifi">ADB Wi-Fi Debug</string>
+    <string name="action_dictation">Voice Dictation</string>
+    <string name="dictation_settings_title">Voice dictation settings</string>
+    <string name="dictation_review_label">Review before inserting: %s</string>
+    <string name="dictation_language_label">Dictation language: %s</string>
+    <string name="dictation_korean_label">Allow Korean dictation: %s</string>
+    <string name="dictation_japanese_label">Allow Japanese dictation: %s</string>
+    <string name="dictation_listening">Listening… speak into the remote microphone</string>
+    <string name="dictation_detecting">Recognizing speech…</string>
+    <string name="dictation_insert">Insert</string>
+    <string name="dictation_copy">Copy</string>
+    <string name="dictation_cancel">Cancel</string>
+    <string name="dictation_retry">Try Again</string>
+    <string name="dictation_error">Speech recognition failed. Choose a language or try again.</string>
+    <string name="dictation_permission">Microphone permission is required for voice dictation.</string>
+    <string-array name="dictation_languages"><item>Auto (Spanish + English)</item><item>Spanish</item><item>English</item><item>Korean</item><item>Japanese</item></string-array>
 
     <!-- Main Menu Items -->
     <string name="menu_manage_apps">Apps  Manage Apps</string>

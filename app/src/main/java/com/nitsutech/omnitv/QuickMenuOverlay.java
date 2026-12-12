@@ -45,7 +45,7 @@ public class QuickMenuOverlay {
         "developer_options", "adb_wifi", "remote_api", "language"
     };
 
-    public static final int TOTAL_ACTIONS = 41;
+    public static final int TOTAL_ACTIONS = 42;
     private static final String[] AI_PROVIDER_NAMES = {"Google Gemini Direct", "OpenRouter (Multi-model)"};
     private static final String[] AI_GEMINI_MODELS = {"gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite"};
     private static final String[] AI_OPENROUTER_MODELS = {
@@ -265,6 +265,7 @@ public class QuickMenuOverlay {
     // Button Combos Fields
     private LinearLayout panelButtonCombos;
     private TextView btnCombosMasterToggle;
+    private TextView btnDictationReview, btnDictationLanguage, btnDictationKorean, btnDictationJapanese;
     private TextView btnComboMuteOk, btnComboMuteOk2;
     private TextView btnComboMuteRight, btnComboMuteRight2;
     private TextView btnComboMuteLeft, btnComboMuteLeft2;
@@ -817,6 +818,10 @@ public class QuickMenuOverlay {
         // Button combos panel
         panelButtonCombos            = rootView.findViewById(R.id.panel_button_combos);
         btnCombosMasterToggle        = rootView.findViewById(R.id.btn_combos_master_toggle);
+        btnDictationReview          = rootView.findViewById(R.id.btn_dictation_review);
+        btnDictationLanguage        = rootView.findViewById(R.id.btn_dictation_language);
+        btnDictationKorean          = rootView.findViewById(R.id.btn_dictation_korean);
+        btnDictationJapanese        = rootView.findViewById(R.id.btn_dictation_japanese);
         btnComboMuteOk               = rootView.findViewById(R.id.btn_combo_mute_ok);
         btnComboMuteOk2              = rootView.findViewById(R.id.btn_combo_mute_ok_2);
         btnComboMuteRight            = rootView.findViewById(R.id.btn_combo_mute_right);
@@ -3139,6 +3144,25 @@ public class QuickMenuOverlay {
                 }
             });
         }
+        View.OnClickListener dictationSettingsListener = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SharedPreferences p = getOverlayPrefs();
+                if (v == btnDictationReview) p.edit().putBoolean("dictation_review_enabled", !p.getBoolean("dictation_review_enabled", false)).apply();
+                else if (v == btnDictationKorean) p.edit().putBoolean("dictation_korean_enabled", !p.getBoolean("dictation_korean_enabled", false)).apply();
+                else if (v == btnDictationJapanese) p.edit().putBoolean("dictation_japanese_enabled", !p.getBoolean("dictation_japanese_enabled", false)).apply();
+                else if (v == btnDictationLanguage) {
+                    int next = (p.getInt("dictation_language_idx", 0) + 1) % 5;
+                    p.edit().putInt("dictation_language_idx", next).apply();
+                    if (next == 3) p.edit().putBoolean("dictation_korean_enabled", true).apply();
+                    if (next == 4) p.edit().putBoolean("dictation_japanese_enabled", true).apply();
+                }
+                updateButtonCombosPanel();
+            }
+        };
+        if (btnDictationReview != null) btnDictationReview.setOnClickListener(dictationSettingsListener);
+        if (btnDictationLanguage != null) btnDictationLanguage.setOnClickListener(dictationSettingsListener);
+        if (btnDictationKorean != null) btnDictationKorean.setOnClickListener(dictationSettingsListener);
+        if (btnDictationJapanese != null) btnDictationJapanese.setOnClickListener(dictationSettingsListener);
         View.OnClickListener comboClickListener = new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showActionPickerDialog(v);
@@ -6946,6 +6970,17 @@ public class QuickMenuOverlay {
             btnComboInputOk2.setText(I18n.get(context, R.string.combo_input_ok_2, inputOk2 == 0 ? "[ " + I18n.get(context, R.string.status_disabled) + " ]" : getActionName(inputOk2)));
             btnComboInputOk2.setTextColor(inputOk2 == 0 ? 0xFF888888 : 0xFF81D4FA);
         }
+        boolean review = op.getBoolean("dictation_review_enabled", false);
+        boolean korean = op.getBoolean("dictation_korean_enabled", false);
+        boolean japanese = op.getBoolean("dictation_japanese_enabled", false);
+        int language = Math.max(0, Math.min(4, op.getInt("dictation_language_idx", 0)));
+        String[] dictationLanguages = I18n.getStringArray(context, R.array.dictation_languages);
+        String on = I18n.get(context, R.string.status_enabled);
+        String off = I18n.get(context, R.string.status_disabled);
+        if (btnDictationReview != null) btnDictationReview.setText(I18n.get(context, R.string.dictation_review_label, review ? on : off));
+        if (btnDictationLanguage != null) btnDictationLanguage.setText(I18n.get(context, R.string.dictation_language_label, dictationLanguages[language]));
+        if (btnDictationKorean != null) btnDictationKorean.setText(I18n.get(context, R.string.dictation_korean_label, korean ? on : off));
+        if (btnDictationJapanese != null) btnDictationJapanese.setText(I18n.get(context, R.string.dictation_japanese_label, japanese ? on : off));
         updateSpeedMethodButton();
     }
 

@@ -45,6 +45,21 @@
     <string name="action_toggle_speed">Cambiar Velocidad (SmartTube)</string>
     <string name="action_comments">Traductor de Texto (cualquier app)</string>
     <string name="action_adb_wifi">ADB Wi-Fi Debug</string>
+    <string name="action_dictation">Dictado por voz</string>
+    <string name="dictation_settings_title">Ajustes de dictado por voz</string>
+    <string name="dictation_review_label">Revisar antes de insertar: %s</string>
+    <string name="dictation_language_label">Idioma del dictado: %s</string>
+    <string name="dictation_korean_label">Permitir dictado en coreano: %s</string>
+    <string name="dictation_japanese_label">Permitir dictado en japonés: %s</string>
+    <string name="dictation_listening">Escuchando… habla al micrófono del control</string>
+    <string name="dictation_detecting">Reconociendo voz…</string>
+    <string name="dictation_insert">Insertar</string>
+    <string name="dictation_copy">Copiar</string>
+    <string name="dictation_cancel">Cancelar</string>
+    <string name="dictation_retry">Reintentar</string>
+    <string name="dictation_error">Falló el reconocimiento. Elegí un idioma o intentá de nuevo.</string>
+    <string name="dictation_permission">El dictado por voz requiere permiso para usar el micrófono.</string>
+    <string-array name="dictation_languages"><item>Auto (español + inglés)</item><item>Español</item><item>Inglés</item><item>Coreano</item><item>Japonés</item></string-array>
 
     <!-- Main Menu Items -->
     <string name="menu_manage_apps">Apps  Administrar Apps</string>

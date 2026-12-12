@@ -25,6 +25,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.os.Bundle;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.TypedValue;
@@ -83,6 +84,7 @@ public class ButtonMappingService extends AccessibilityService {
     private final Handler handler = new Handler();
     private AudioManager audioManager;
     private OmniHttpServer omniHttpServer;
+    private VoiceDictationOverlay voiceDictationOverlay;
 
     private boolean isBlackScreenActive = false;
     private View blackOverlayView = null;
@@ -1447,6 +1449,9 @@ public class ButtonMappingService extends AccessibilityService {
             case "ACTION_OPEN_AI_SUMMARY":
                 openAiSummary();
                 break;
+            case "ACTION_DICTATE_TEXT":
+                startVoiceDictation();
+                break;
             case "ACTION_START_REMOTE_API":
             case "ACTION_RESTART_REMOTE_API":
                 startOrUpdateRemoteApiServer();
@@ -1592,6 +1597,9 @@ public class ButtonMappingService extends AccessibilityService {
             case 38: // Toggle Velocidad (SmartTube)
                 togglePlaybackSpeed();
                 break;
+            case 41: // Dictate text into the focused app field
+                startVoiceDictation();
+                break;
             case 40: // ADB Wi-Fi Debug
                 toggleAdbWifiDebug();
                 break;
@@ -1599,6 +1607,73 @@ public class ButtonMappingService extends AccessibilityService {
                 openTextTranslator();
                 break;
         }
+    }
+
+    private void startVoiceDictation() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post(this::startVoiceDictation);
+            return;
+        }
+        if (checkCallingOrSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            showOsdMessage(I18n.get(this, R.string.dictation_permission));
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+        boolean review = prefs.getBoolean("dictation_review_enabled", false);
+        int language = Math.max(0, Math.min(4, prefs.getInt("dictation_language_idx", 0)));
+        boolean korean = prefs.getBoolean("dictation_korean_enabled", false);
+        boolean japanese = prefs.getBoolean("dictation_japanese_enabled", false);
+        if (voiceDictationOverlay != null) voiceDictationOverlay.dismiss();
+        voiceDictationOverlay = new VoiceDictationOverlay(this, review, language, korean, japanese, this::insertDictatedText);
+        voiceDictationOverlay.show();
+    }
+
+    private boolean insertDictatedText(String dictated) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || dictated == null || dictated.isEmpty()) return false;
+        AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (target == null || !target.isEditable()) {
+            if (target != null) target.recycle();
+            target = findEditableFocusedNode(root);
+        }
+        if (target == null || !target.isEditable()) {
+            root.recycle();
+            if (target != null) target.recycle();
+            return false;
+        }
+        CharSequence existingSeq = target.getText();
+        String existing = existingSeq != null ? existingSeq.toString() : "";
+        int start = target.getTextSelectionStart();
+        int end = target.getTextSelectionEnd();
+        if (start < 0 || end < 0 || start > existing.length() || end > existing.length()) {
+            start = end = existing.length();
+        }
+        if (start > end) { int swap = start; start = end; end = swap; }
+        String updated = existing.substring(0, start) + dictated + existing.substring(end);
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated);
+        boolean inserted = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        if (inserted) {
+            Bundle selection = new Bundle();
+            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start + dictated.length());
+            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start + dictated.length());
+            target.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
+        }
+        target.recycle();
+        root.recycle();
+        return inserted;
+    }
+
+    private AccessibilityNodeInfo findEditableFocusedNode(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        if (node.isEditable() && node.isFocused()) return AccessibilityNodeInfo.obtain(node);
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            AccessibilityNodeInfo match = findEditableFocusedNode(child);
+            if (child != null) child.recycle();
+            if (match != null) return match;
+        }
+        return null;
     }
 
     private void toggleAdbWifiDebug() {
@@ -1963,6 +2038,8 @@ public class ButtonMappingService extends AccessibilityService {
     @Override
     public void onDestroy() {
         instance = null;
+        if (voiceDictationOverlay != null) voiceDictationOverlay.dismiss();
+        voiceDictationOverlay = null;
         QuickMenuOverlay.getInstance().dismiss();
         dismissBlackScreen();
         hideBlueLightOverlay();
@@ -4700,6 +4777,12 @@ public class ButtonMappingService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
+        if (voiceDictationOverlay != null && voiceDictationOverlay.isShowing()
+                && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            voiceDictationOverlay.dismiss();
+            voiceDictationOverlay = null;
+            return true;
+        }
         int keyCode = event.getKeyCode();
         int action = event.getAction();
         long now = SystemClock.uptimeMillis();
@@ -7031,6 +7114,9 @@ public class ButtonMappingService extends AccessibilityService {
         runOnServiceThreadSync(() -> {
             SharedPreferences op = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
             switch (action) {
+                case "dictate_text":
+                    startVoiceDictation();
+                    break;
                 case "toggle_subtitles":
                     methodOut[0] = toggleSubtitlesWithMethod();
                     break;
