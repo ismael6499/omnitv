@@ -213,6 +213,7 @@ public class ButtonMappingService extends AccessibilityService {
     private boolean isDismissingQuickMenuKey = false;
     private boolean isDismissingAiSummaryKey = false;
     private boolean isDismissingTextTranslatorKey = false;
+    private boolean isDismissingVoiceDictationKey = false;
     private View stillWatchingOverlayView = null;
     private int stillWatchingCountdownSeconds = 30;
     private long cachedStillWatchingIntervalMs = 30 * 60 * 1000L;
@@ -1620,10 +1621,11 @@ public class ButtonMappingService extends AccessibilityService {
         }
         SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
         boolean review = prefs.getBoolean("dictation_review_enabled", false);
-        int language = Math.max(0, Math.min(4, prefs.getInt("dictation_language_idx", 0)));
+        int language = Math.max(0, Math.min(4, prefs.getInt("dictation_language_idx", 1)));
         boolean korean = prefs.getBoolean("dictation_korean_enabled", false);
         boolean japanese = prefs.getBoolean("dictation_japanese_enabled", false);
         if (voiceDictationOverlay != null) voiceDictationOverlay.dismiss();
+        isDismissingVoiceDictationKey = false;
         voiceDictationOverlay = new VoiceDictationOverlay(this, review, language, korean, japanese, this::insertDictatedText);
         voiceDictationOverlay.show();
     }
@@ -1641,22 +1643,32 @@ public class ButtonMappingService extends AccessibilityService {
             if (target != null) target.recycle();
             return false;
         }
-        CharSequence existingSeq = target.getText();
-        String existing = existingSeq != null ? existingSeq.toString() : "";
-        int start = target.getTextSelectionStart();
-        int end = target.getTextSelectionEnd();
-        if (start < 0 || end < 0 || start > existing.length() || end > existing.length()) {
-            start = end = existing.length();
+        SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+        boolean replaceExisting = prefs.getBoolean("dictation_replace_existing", true);
+        String updated;
+        int cursorPos;
+        if (replaceExisting) {
+            updated = dictated;
+            cursorPos = dictated.length();
+        } else {
+            CharSequence existingSeq = target.getText();
+            String existing = existingSeq != null ? existingSeq.toString() : "";
+            int start = target.getTextSelectionStart();
+            int end = target.getTextSelectionEnd();
+            if (start < 0 || end < 0 || start > existing.length() || end > existing.length()) {
+                start = end = existing.length();
+            }
+            if (start > end) { int swap = start; start = end; end = swap; }
+            updated = existing.substring(0, start) + dictated + existing.substring(end);
+            cursorPos = start + dictated.length();
         }
-        if (start > end) { int swap = start; start = end; end = swap; }
-        String updated = existing.substring(0, start) + dictated + existing.substring(end);
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated);
         boolean inserted = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
         if (inserted) {
             Bundle selection = new Bundle();
-            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start + dictated.length());
-            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start + dictated.length());
+            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursorPos);
+            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursorPos);
             target.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
         }
         target.recycle();
@@ -4777,14 +4789,30 @@ public class ButtonMappingService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
-        if (voiceDictationOverlay != null && voiceDictationOverlay.isShowing()
-                && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-            voiceDictationOverlay.dismiss();
-            voiceDictationOverlay = null;
-            return true;
-        }
         int keyCode = event.getKeyCode();
         int action = event.getAction();
+        if (isDismissingVoiceDictationKey && keyCode == KeyEvent.KEYCODE_BACK) {
+            if (action == KeyEvent.ACTION_UP) {
+                isDismissingVoiceDictationKey = false;
+            }
+            return true;
+        }
+        if (voiceDictationOverlay != null && voiceDictationOverlay.isShowing()) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                if (action == KeyEvent.ACTION_DOWN) {
+                    voiceDictationOverlay.dismiss();
+                    voiceDictationOverlay = null;
+                    isDismissingVoiceDictationKey = true;
+                }
+                return true;
+            }
+            if (voiceDictationOverlay.onKeyEvent(event)) {
+                return true;
+            }
+            if (voiceDictationOverlay.isFocusableMode()) {
+                return false;
+            }
+        }
         long now = SystemClock.uptimeMillis();
 
         if (isMuteKeyCode(keyCode)) {
@@ -4807,7 +4835,8 @@ public class ButtonMappingService extends AccessibilityService {
                 && !QuickMenuOverlay.getInstance().isShowing() && !isDismissingQuickMenuKey
                 && !com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().isShowing() && !isDismissingAiSummaryKey
                 && !com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().isLensOverlayShowing()
-                && !com.nitsutech.omnitv.translator.TextTranslatorOverlay.getInstance(this).isShowing() && !isDismissingTextTranslatorKey) {
+                && !com.nitsutech.omnitv.translator.TextTranslatorOverlay.getInstance(this).isShowing() && !isDismissingTextTranslatorKey
+                && (voiceDictationOverlay == null || !voiceDictationOverlay.isShowing()) && !isDismissingVoiceDictationKey) {
             if (action == KeyEvent.ACTION_DOWN && (isStillWatchingActive || isOledSaverActive) && (now - lastInactivityTimerResetTime > 3000)) {
                 lastInactivityTimerResetTime = now;
                 if (isStillWatchingActive) resetStillWatchingTimerOnKeyPress();
@@ -4952,7 +4981,8 @@ public class ButtonMappingService extends AccessibilityService {
 
             boolean isAnyOverlayActive = QuickMenuOverlay.getInstance().isShowing()
                     || com.nitsutech.omnitv.translator.TextTranslatorOverlay.getInstance(this).isShowing()
-                    || com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().isShowing();
+                    || com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().isShowing()
+                    || (voiceDictationOverlay != null && voiceDictationOverlay.isShowing());
             boolean isMuteLongPressedRecently = (now - muteState.lastLongPressTime < 1000) || (now - muteState.lastLongPressUpTime < 600);
 
             boolean muteActive = !isMuteLongPressedRecently && ((muteState.isPressed && !muteState.isLongPressTriggered)
@@ -7470,6 +7500,8 @@ public class ButtonMappingService extends AccessibilityService {
                     prefsObj.put(k, v);
                 }
             }
+            if (!prefsObj.has("dictation_language_idx")) prefsObj.put("dictation_language_idx", 1);
+            if (!prefsObj.has("dictation_replace_existing")) prefsObj.put("dictation_replace_existing", true);
             obj.put("prefs", prefsObj);
 
             JSONArray autoArr = new JSONArray();

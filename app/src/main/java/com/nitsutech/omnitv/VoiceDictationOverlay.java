@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -19,6 +20,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -33,15 +35,20 @@ import java.util.Locale;
 final class VoiceDictationOverlay {
     interface InsertListener { boolean onInsert(String text); }
 
+    private static final int LANG_COUNT = 5;
+
     private final Context context;
     private final boolean reviewBeforeInsert;
-    private final int languageIndex;
-    private final boolean allowKorean;
-    private final boolean allowJapanese;
+    private int languageIndex;
+    private boolean allowKorean;
+    private boolean allowJapanese;
     private final InsertListener insertListener;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final WindowManager windowManager;
     private LinearLayout root;
+    private TextView languageBar;
+    private TextView languageHint;
+    private GradientDrawable languageBarBg;
     private TextView status;
     private EditText textInput;
     private Button primaryButton;
@@ -49,13 +56,18 @@ final class VoiceDictationOverlay {
     private SpeechRecognizer recognizer;
     private boolean attached;
     private boolean destroyed;
+    private boolean focusableMode;
+    private int listeningGeneration = 0;
+
+    private final Runnable restartListeningRunnable = this::startListening;
+    private final Runnable resetLangHighlightRunnable = () -> applyLanguageBarStyle(languageBar != null && languageBar.hasFocus());
 
     VoiceDictationOverlay(Context context, boolean reviewBeforeInsert, int languageIndex,
                           boolean allowKorean, boolean allowJapanese, InsertListener insertListener) {
         Context localized = I18n.getLocalizedContext(context);
         this.context = localized != null ? localized : context;
         this.reviewBeforeInsert = reviewBeforeInsert;
-        this.languageIndex = languageIndex;
+        this.languageIndex = Math.max(0, Math.min(LANG_COUNT - 1, languageIndex));
         this.allowKorean = allowKorean;
         this.allowJapanese = allowJapanese;
         this.insertListener = insertListener;
@@ -63,6 +75,32 @@ final class VoiceDictationOverlay {
     }
 
     boolean isShowing() { return attached && !destroyed; }
+
+    boolean isFocusableMode() { return focusableMode; }
+
+    boolean onKeyEvent(KeyEvent event) {
+        if (!isShowing() || focusableMode) return false;
+        int keyCode = event.getKeyCode();
+        int action = event.getAction();
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                cycleLanguage(-1, true);
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                cycleLanguage(1, true);
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            return true;
+        }
+        return false;
+    }
 
     void show() {
         if (windowManager == null || !SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -74,6 +112,7 @@ final class VoiceDictationOverlay {
             return;
         }
         buildView();
+        focusableMode = false;
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 Math.min(context.getResources().getDisplayMetrics().widthPixels - dp(48), dp(620)),
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -95,12 +134,14 @@ final class VoiceDictationOverlay {
     void dismiss() {
         if (destroyed) return;
         destroyed = true;
+        listeningGeneration++;
         handler.removeCallbacksAndMessages(null);
         destroyRecognizer();
         if (attached && root != null) {
             try { windowManager.removeView(root); } catch (Exception ignored) {}
         }
         attached = false;
+        focusableMode = false;
         root = null;
     }
 
@@ -120,6 +161,61 @@ final class VoiceDictationOverlay {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         title.setTypeface(null, Typeface.BOLD);
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        languageBar = new TextView(context);
+        languageBar.setTextColor(Color.rgb(227, 242, 253));
+        languageBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        languageBar.setTypeface(null, Typeface.BOLD);
+        languageBar.setGravity(Gravity.CENTER);
+        languageBar.setPadding(dp(14), dp(8), dp(14), dp(8));
+        languageBar.setFocusable(false);
+        languageBar.setClickable(false);
+        languageBarBg = new GradientDrawable();
+        languageBarBg.setCornerRadius(dp(10));
+        languageBar.setBackground(languageBarBg);
+        applyLanguageBarStyle(false);
+        languageBar.setOnFocusChangeListener((v, hasFocus) -> applyLanguageBarStyle(hasFocus));
+        languageBar.setOnClickListener(v -> {
+            if (focusableMode && textInput.getVisibility() != View.VISIBLE) {
+                retryListening();
+            }
+        });
+        languageBar.setOnKeyListener((v, keyCode, event) -> {
+            if (!focusableMode || textInput.getVisibility() == View.VISIBLE) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    cycleLanguage(-1, false);
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    cycleLanguage(1, false);
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    retryListening();
+                }
+                return true;
+            }
+            return false;
+        });
+        LinearLayout.LayoutParams langLp = new LinearLayout.LayoutParams(-1, -2);
+        langLp.topMargin = dp(10);
+        root.addView(languageBar, langLp);
+
+        languageHint = new TextView(context);
+        languageHint.setText(R.string.dictation_lang_hint);
+        languageHint.setTextColor(Color.rgb(160, 175, 195));
+        languageHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        languageHint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
+        hintLp.topMargin = dp(4);
+        root.addView(languageHint, hintLp);
+
+        updateLanguageBarText();
 
         status = new TextView(context);
         status.setText(R.string.dictation_listening);
@@ -156,25 +252,100 @@ final class VoiceDictationOverlay {
         secondaryButton.setVisibility(View.GONE);
     }
 
+    private void cycleLanguage(int delta, boolean restartListening) {
+        if (destroyed) return;
+        languageIndex = (languageIndex + delta + LANG_COUNT) % LANG_COUNT;
+        if (languageIndex == 3) allowKorean = true;
+        if (languageIndex == 4) allowJapanese = true;
+        SharedPreferences prefs = context.getSharedPreferences(ButtonMappingService.OVERLAY_PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = prefs.edit().putInt("dictation_language_idx", languageIndex);
+        if (languageIndex == 3) ed.putBoolean("dictation_korean_enabled", true);
+        if (languageIndex == 4) ed.putBoolean("dictation_japanese_enabled", true);
+        ed.apply();
+
+        updateLanguageBarText();
+        flashLanguageBarHighlight();
+        if (restartListening) {
+            listeningGeneration++;
+            handler.removeCallbacks(restartListeningRunnable);
+            destroyRecognizer();
+            setStatus(R.string.dictation_listening);
+            handler.postDelayed(restartListeningRunnable, 220);
+        }
+    }
+
+    private void updateLanguageBarText() {
+        if (languageBar == null) return;
+        String[] langs = context.getResources().getStringArray(R.array.dictation_languages);
+        String name = (languageIndex >= 0 && languageIndex < langs.length) ? langs[languageIndex] : "";
+        languageBar.setText(context.getString(R.string.dictation_lang_pill, name));
+    }
+
+    private void applyLanguageBarStyle(boolean focused) {
+        if (languageBarBg == null) return;
+        languageBarBg.setColor(focused ? Color.rgb(48, 68, 98) : Color.rgb(40, 48, 62));
+        languageBarBg.setStroke(dp(focused ? 2 : 1), focused ? Color.rgb(138, 180, 248) : Color.rgb(90, 125, 170));
+    }
+
+    private void flashLanguageBarHighlight() {
+        if (languageBarBg == null) return;
+        handler.removeCallbacks(resetLangHighlightRunnable);
+        languageBarBg.setColor(Color.rgb(48, 68, 98));
+        languageBarBg.setStroke(dp(2), Color.rgb(138, 180, 248));
+        handler.postDelayed(resetLangHighlightRunnable, 350);
+    }
+
+    private void retryListening() {
+        if (destroyed || root == null) return;
+        hideFocusable();
+        if (languageBar != null) {
+            languageBar.setFocusable(false);
+            languageBar.setClickable(false);
+            languageBar.setVisibility(View.VISIBLE);
+        }
+        if (languageHint != null) languageHint.setVisibility(View.VISIBLE);
+        primaryButton.setVisibility(View.GONE);
+        secondaryButton.setVisibility(View.GONE);
+        setStatus(R.string.dictation_listening);
+        startListening();
+    }
+
     private void startListening() {
+        if (destroyed || !attached) return;
+        handler.removeCallbacks(restartListeningRunnable);
         destroyRecognizer();
+        final int gen = ++listeningGeneration;
         try {
             recognizer = SpeechRecognizer.createSpeechRecognizer(context.getApplicationContext());
             recognizer.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle params) { setStatus(R.string.dictation_listening); }
-                @Override public void onBeginningOfSpeech() { setStatus(R.string.dictation_detecting); }
+                @Override public void onReadyForSpeech(Bundle params) {
+                    if (destroyed || gen != listeningGeneration) return;
+                    setStatus(R.string.dictation_listening);
+                }
+                @Override public void onBeginningOfSpeech() {
+                    if (destroyed || gen != listeningGeneration) return;
+                    setStatus(R.string.dictation_detecting);
+                }
                 @Override public void onRmsChanged(float rmsdB) {}
                 @Override public void onBufferReceived(byte[] buffer) {}
-                @Override public void onEndOfSpeech() { setStatus(R.string.dictation_detecting); }
-                @Override public void onError(int error) { showRetry(); }
+                @Override public void onEndOfSpeech() {
+                    if (destroyed || gen != listeningGeneration) return;
+                    setStatus(R.string.dictation_detecting);
+                }
+                @Override public void onError(int error) {
+                    if (destroyed || gen != listeningGeneration) return;
+                    showRetry();
+                }
                 @Override public void onResults(Bundle results) {
+                    if (destroyed || gen != listeningGeneration) return;
                     ArrayList<String> matches = results != null ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
                     if (matches == null || matches.isEmpty() || matches.get(0).trim().isEmpty()) showRetry();
                     else handleResult(matches.get(0).trim());
                 }
                 @Override public void onPartialResults(Bundle partialResults) {
+                    if (destroyed || gen != listeningGeneration) return;
                     ArrayList<String> matches = partialResults != null ? partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
-                    if (matches != null && !matches.isEmpty()) status.setText(matches.get(0));
+                    if (matches != null && !matches.isEmpty() && status != null) status.setText(matches.get(0));
                 }
                 @Override public void onEvent(int eventType, Bundle params) {}
             });
@@ -205,8 +376,15 @@ final class VoiceDictationOverlay {
     }
 
     private void handleResult(String text) {
+        listeningGeneration++;
         destroyRecognizer();
         if (reviewBeforeInsert) {
+            if (languageBar != null) {
+                languageBar.setFocusable(false);
+                languageBar.setClickable(false);
+                languageBar.setVisibility(View.GONE);
+            }
+            if (languageHint != null) languageHint.setVisibility(View.GONE);
             setStatus(R.string.action_dictation);
             textInput.setText(text);
             textInput.setVisibility(View.VISIBLE);
@@ -234,6 +412,12 @@ final class VoiceDictationOverlay {
             if (inserted) {
                 dismiss();
             } else {
+                if (languageBar != null) {
+                    languageBar.setFocusable(false);
+                    languageBar.setClickable(false);
+                    languageBar.setVisibility(View.GONE);
+                }
+                if (languageHint != null) languageHint.setVisibility(View.GONE);
                 setStatus(R.string.dictation_error);
                 textInput.setText(text);
                 textInput.setVisibility(View.VISIBLE);
@@ -250,21 +434,22 @@ final class VoiceDictationOverlay {
     }
 
     private void showRetry() {
+        listeningGeneration++;
         destroyRecognizer();
         if (destroyed || root == null) return;
         setStatus(R.string.dictation_error);
+        if (languageBar != null) {
+            languageBar.setVisibility(View.VISIBLE);
+            languageBar.setFocusable(true);
+            languageBar.setClickable(true);
+        }
+        if (languageHint != null) languageHint.setVisibility(View.VISIBLE);
         showFocusable();
         primaryButton.setText(R.string.dictation_retry);
         secondaryButton.setText(R.string.dictation_cancel);
         primaryButton.setVisibility(View.VISIBLE);
         secondaryButton.setVisibility(View.VISIBLE);
-        primaryButton.setOnClickListener(v -> {
-            hideFocusable();
-            primaryButton.setVisibility(View.GONE);
-            secondaryButton.setVisibility(View.GONE);
-            setStatus(R.string.dictation_listening);
-            startListening();
-        });
+        primaryButton.setOnClickListener(v -> retryListening());
         secondaryButton.setOnClickListener(v -> dismiss());
         primaryButton.requestFocus();
     }
@@ -278,6 +463,7 @@ final class VoiceDictationOverlay {
 
     private void showFocusable() {
         if (root == null) return;
+        focusableMode = true;
         WindowManager.LayoutParams params = (WindowManager.LayoutParams) root.getLayoutParams();
         if (params == null) return;
         params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
@@ -290,6 +476,7 @@ final class VoiceDictationOverlay {
     }
 
     private void hideFocusable() {
+        focusableMode = false;
         if (!attached || root == null) return;
         WindowManager.LayoutParams params = (WindowManager.LayoutParams) root.getLayoutParams();
         params.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;

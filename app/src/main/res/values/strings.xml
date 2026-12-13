@@ -48,9 +48,12 @@
     <string name="action_dictation">Voice Dictation</string>
     <string name="dictation_settings_title">Voice dictation settings</string>
     <string name="dictation_review_label">Review before inserting: %s</string>
-    <string name="dictation_language_label">Dictation language: %s</string>
+    <string name="dictation_replace_label">Replace existing text: %s</string>
+    <string name="dictation_language_label">Dictation language: %s  (◄ / ►)</string>
     <string name="dictation_korean_label">Allow Korean dictation: %s</string>
     <string name="dictation_japanese_label">Allow Japanese dictation: %s</string>
+    <string name="dictation_lang_pill">◄   %s   ►</string>
+    <string name="dictation_lang_hint">Press ◄ / ► to switch language  ·  Back to cancel</string>
     <string name="dictation_listening">Listening… speak into the remote microphone</string>
     <string name="dictation_detecting">Recognizing speech…</string>
     <string name="dictation_insert">Insert</string>
@@ -93,6 +96,8 @@
     <string name="menu_trigger_translate">🌐  Translate Screen Now</string>
     <string name="menu_trigger_speed">⚡  Toggle Speed (SmartTube)</string>
     <string name="menu_translate_config">⚙️  Configure Translator (CTS)</string>
+    <string name="menu_dictation_config">🎤  Voice Dictation Settings</string>
+    <string name="btn_goto_dictation">🎤  Voice Dictation Settings…</string>
     <string name="menu_button_combos">⚡  Button Combos</string>
     <string name="menu_config_mute">Config  Configure Mute Button</string>
     <string name="menu_config_youtube_190">Config  Configure YouTube (190)</string>

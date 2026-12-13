@@ -40,7 +40,7 @@ public class QuickMenuOverlay {
         "cine_mode", "auto_pause", "screen_off", "system_menu",
         "google_home", "bluetooth", "system_info", "reboot",
         "pause_screen_off", "scheduled_sleep", "cycle_brightness", "mindful_delay", "still_watching",
-        "night_schedule", "oled_saver", "vot", "trigger_ai_summary", "ai_summary", "trigger_comments", "trigger_translate", "translate", "trigger_speed", "button_combos",
+        "night_schedule", "oled_saver", "vot", "trigger_ai_summary", "ai_summary", "trigger_comments", "trigger_translate", "translate", "trigger_speed", "dictation_config", "button_combos",
         "config_mute", "config_youtube_190", "config_youtube_189",
         "developer_options", "adb_wifi", "remote_api", "language"
     };
@@ -262,10 +262,13 @@ public class QuickMenuOverlay {
     private TextView btnTranslateTextSizeDec, btnTranslateTextSizeInc, txtTranslateTextSize;
     private TextView btnTestTranslate, btnApplyTranslate;
 
+    // Voice Dictation Config Fields
+    private LinearLayout panelDictationConfig;
+    private TextView btnDictationReview, btnDictationReplaceExisting, btnDictationLanguage, btnDictationKorean, btnDictationJapanese, btnDictationDone;
+
     // Button Combos Fields
     private LinearLayout panelButtonCombos;
-    private TextView btnCombosMasterToggle;
-    private TextView btnDictationReview, btnDictationLanguage, btnDictationKorean, btnDictationJapanese;
+    private TextView btnCombosMasterToggle, btnGotoDictationConfig;
     private TextView btnComboMuteOk, btnComboMuteOk2;
     private TextView btnComboMuteRight, btnComboMuteRight2;
     private TextView btnComboMuteLeft, btnComboMuteLeft2;
@@ -815,13 +818,19 @@ public class QuickMenuOverlay {
         btnTestTranslate             = rootView.findViewById(R.id.btn_test_translate);
         btnApplyTranslate            = rootView.findViewById(R.id.btn_apply_translate);
 
+        // Voice dictation panel
+        panelDictationConfig         = rootView.findViewById(R.id.panel_dictation_config);
+        btnDictationReview           = rootView.findViewById(R.id.btn_dictation_review);
+        btnDictationReplaceExisting  = rootView.findViewById(R.id.btn_dictation_replace_existing);
+        btnDictationLanguage         = rootView.findViewById(R.id.btn_dictation_language);
+        btnDictationKorean           = rootView.findViewById(R.id.btn_dictation_korean);
+        btnDictationJapanese         = rootView.findViewById(R.id.btn_dictation_japanese);
+        btnDictationDone             = rootView.findViewById(R.id.btn_dictation_done);
+
         // Button combos panel
         panelButtonCombos            = rootView.findViewById(R.id.panel_button_combos);
         btnCombosMasterToggle        = rootView.findViewById(R.id.btn_combos_master_toggle);
-        btnDictationReview          = rootView.findViewById(R.id.btn_dictation_review);
-        btnDictationLanguage        = rootView.findViewById(R.id.btn_dictation_language);
-        btnDictationKorean          = rootView.findViewById(R.id.btn_dictation_korean);
-        btnDictationJapanese        = rootView.findViewById(R.id.btn_dictation_japanese);
+        btnGotoDictationConfig       = rootView.findViewById(R.id.btn_goto_dictation_config);
         btnComboMuteOk               = rootView.findViewById(R.id.btn_combo_mute_ok);
         btnComboMuteOk2              = rootView.findViewById(R.id.btn_combo_mute_ok_2);
         btnComboMuteRight            = rootView.findViewById(R.id.btn_combo_mute_right);
@@ -1124,6 +1133,7 @@ public class QuickMenuOverlay {
             case "scheduled_sleep": return panelScheduledSleep;
             case "mindful_delay_config": return panelMindfulDelay;
             case "translate_config": return panelTranslateConfig;
+            case "dictation_config": return panelDictationConfig;
             case "button_combos_config": return panelButtonCombos;
             case "vot_config": return panelVotConfig;
             case "ai_summary_config": return panelAiSummaryConfig;
@@ -1384,6 +1394,40 @@ public class QuickMenuOverlay {
             boolean cur = getOverlayPrefs().getBoolean("btn_combos_enabled", true);
             getOverlayPrefs().edit().putBoolean("btn_combos_enabled", !cur).apply();
             updateButtonCombosPanel();
+            return true;
+        }
+        if (current == btnDictationLanguage) {
+            SharedPreferences p = getOverlayPrefs();
+            int next = (p.getInt("dictation_language_idx", 1) + delta + 5) % 5;
+            SharedPreferences.Editor ed = p.edit().putInt("dictation_language_idx", next);
+            if (next == 3) ed.putBoolean("dictation_korean_enabled", true);
+            if (next == 4) ed.putBoolean("dictation_japanese_enabled", true);
+            ed.apply();
+            updateDictationConfigPanel();
+            return true;
+        }
+        if (current == btnDictationReplaceExisting) {
+            SharedPreferences p = getOverlayPrefs();
+            p.edit().putBoolean("dictation_replace_existing", !p.getBoolean("dictation_replace_existing", true)).apply();
+            updateDictationConfigPanel();
+            return true;
+        }
+        if (current == btnDictationReview) {
+            SharedPreferences p = getOverlayPrefs();
+            p.edit().putBoolean("dictation_review_enabled", !p.getBoolean("dictation_review_enabled", false)).apply();
+            updateDictationConfigPanel();
+            return true;
+        }
+        if (current == btnDictationKorean) {
+            SharedPreferences p = getOverlayPrefs();
+            p.edit().putBoolean("dictation_korean_enabled", !p.getBoolean("dictation_korean_enabled", false)).apply();
+            updateDictationConfigPanel();
+            return true;
+        }
+        if (current == btnDictationJapanese) {
+            SharedPreferences p = getOverlayPrefs();
+            p.edit().putBoolean("dictation_japanese_enabled", !p.getBoolean("dictation_japanese_enabled", false)).apply();
+            updateDictationConfigPanel();
             return true;
         }
 
@@ -3148,21 +3192,39 @@ public class QuickMenuOverlay {
             @Override public void onClick(View v) {
                 SharedPreferences p = getOverlayPrefs();
                 if (v == btnDictationReview) p.edit().putBoolean("dictation_review_enabled", !p.getBoolean("dictation_review_enabled", false)).apply();
+                else if (v == btnDictationReplaceExisting) p.edit().putBoolean("dictation_replace_existing", !p.getBoolean("dictation_replace_existing", true)).apply();
                 else if (v == btnDictationKorean) p.edit().putBoolean("dictation_korean_enabled", !p.getBoolean("dictation_korean_enabled", false)).apply();
                 else if (v == btnDictationJapanese) p.edit().putBoolean("dictation_japanese_enabled", !p.getBoolean("dictation_japanese_enabled", false)).apply();
                 else if (v == btnDictationLanguage) {
-                    int next = (p.getInt("dictation_language_idx", 0) + 1) % 5;
-                    p.edit().putInt("dictation_language_idx", next).apply();
-                    if (next == 3) p.edit().putBoolean("dictation_korean_enabled", true).apply();
-                    if (next == 4) p.edit().putBoolean("dictation_japanese_enabled", true).apply();
+                    int next = (p.getInt("dictation_language_idx", 1) + 1) % 5;
+                    SharedPreferences.Editor ed = p.edit().putInt("dictation_language_idx", next);
+                    if (next == 3) ed.putBoolean("dictation_korean_enabled", true);
+                    if (next == 4) ed.putBoolean("dictation_japanese_enabled", true);
+                    ed.apply();
                 }
-                updateButtonCombosPanel();
+                updateDictationConfigPanel();
             }
         };
         if (btnDictationReview != null) btnDictationReview.setOnClickListener(dictationSettingsListener);
+        if (btnDictationReplaceExisting != null) btnDictationReplaceExisting.setOnClickListener(dictationSettingsListener);
         if (btnDictationLanguage != null) btnDictationLanguage.setOnClickListener(dictationSettingsListener);
         if (btnDictationKorean != null) btnDictationKorean.setOnClickListener(dictationSettingsListener);
         if (btnDictationJapanese != null) btnDictationJapanese.setOnClickListener(dictationSettingsListener);
+        if (btnDictationDone != null) {
+            btnDictationDone.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    closeSubPanels();
+                    buildMenu();
+                }
+            });
+        }
+        if (btnGotoDictationConfig != null) {
+            btnGotoDictationConfig.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    openDictationConfigPanel();
+                }
+            });
+        }
         View.OnClickListener comboClickListener = new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showActionPickerDialog(v);
@@ -4232,6 +4294,7 @@ public class QuickMenuOverlay {
         if (panelScheduledSleep != null) panelScheduledSleep.setVisibility(View.GONE);
         if (panelMindfulDelay != null) panelMindfulDelay.setVisibility(View.GONE);
         if (panelTranslateConfig != null) panelTranslateConfig.setVisibility(View.GONE);
+        if (panelDictationConfig != null) panelDictationConfig.setVisibility(View.GONE);
         if (panelButtonCombos != null) panelButtonCombos.setVisibility(View.GONE);
         if (panelVotConfig != null) panelVotConfig.setVisibility(View.GONE);
         if (panelAiSummaryConfig != null) panelAiSummaryConfig.setVisibility(View.GONE);
@@ -4588,6 +4651,14 @@ public class QuickMenuOverlay {
                     if (btnTranslateTargetLang != null) btnTranslateTargetLang.requestFocus();
                 }
                 break;
+            case "dictation_config":
+                if ("dictation_config".equals(openSubPanel)) {
+                    closeSubPanels();
+                    buildMenu();
+                } else {
+                    openDictationConfigPanel();
+                }
+                break;
             case "button_combos":
                 if ("button_combos_config".equals(openSubPanel)) {
                     closeSubPanels();
@@ -4746,6 +4817,7 @@ public class QuickMenuOverlay {
             case "trigger_translate": return I18n.get(context, R.string.menu_trigger_translate);
             case "trigger_speed": return I18n.get(context, R.string.menu_trigger_speed);
             case "translate": return I18n.get(context, R.string.menu_translate_config);
+            case "dictation_config": return I18n.get(context, R.string.menu_dictation_config);
             case "button_combos": return I18n.get(context, R.string.menu_button_combos);
             case "config_mute":        return I18n.get(context, R.string.menu_config_mute);
             case "config_youtube_190": return I18n.get(context, R.string.menu_config_youtube_190);
@@ -4772,7 +4844,7 @@ public class QuickMenuOverlay {
 
     private int getColorForId(String id) {
         if ("reboot".equals(id)) return 0xFFFF6B6B;
-        if ("mindful_delay".equals(id) || "language".equals(id)) return 0xFF81D4FA;
+        if ("mindful_delay".equals(id) || "language".equals(id) || "dictation_config".equals(id)) return 0xFF81D4FA;
         if ("ai_summary".equals(id) || "trigger_ai_summary".equals(id) || "trigger_comments".equals(id)) return 0xFF8AB4F8;
         if ("trigger_speed".equals(id)) return 0xFFFFB74D;
         return Color.WHITE;
@@ -6970,18 +7042,34 @@ public class QuickMenuOverlay {
             btnComboInputOk2.setText(I18n.get(context, R.string.combo_input_ok_2, inputOk2 == 0 ? "[ " + I18n.get(context, R.string.status_disabled) + " ]" : getActionName(inputOk2)));
             btnComboInputOk2.setTextColor(inputOk2 == 0 ? 0xFF888888 : 0xFF81D4FA);
         }
+        updateSpeedMethodButton();
+    }
+
+    private void openDictationConfigPanel() {
+        closeSubPanels();
+        buildMenu();
+        if (panelDictationConfig != null) panelDictationConfig.setVisibility(View.VISIBLE);
+        openSubPanel = "dictation_config";
+        menuContainer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        updateDictationConfigPanel();
+        if (btnDictationLanguage != null) btnDictationLanguage.requestFocus();
+    }
+
+    private void updateDictationConfigPanel() {
+        SharedPreferences op = getOverlayPrefs();
         boolean review = op.getBoolean("dictation_review_enabled", false);
+        boolean replaceExisting = op.getBoolean("dictation_replace_existing", true);
         boolean korean = op.getBoolean("dictation_korean_enabled", false);
         boolean japanese = op.getBoolean("dictation_japanese_enabled", false);
-        int language = Math.max(0, Math.min(4, op.getInt("dictation_language_idx", 0)));
+        int language = Math.max(0, Math.min(4, op.getInt("dictation_language_idx", 1)));
         String[] dictationLanguages = I18n.getStringArray(context, R.array.dictation_languages);
         String on = I18n.get(context, R.string.status_enabled);
         String off = I18n.get(context, R.string.status_disabled);
-        if (btnDictationReview != null) btnDictationReview.setText(I18n.get(context, R.string.dictation_review_label, review ? on : off));
         if (btnDictationLanguage != null) btnDictationLanguage.setText(I18n.get(context, R.string.dictation_language_label, dictationLanguages[language]));
+        if (btnDictationReplaceExisting != null) btnDictationReplaceExisting.setText(I18n.get(context, R.string.dictation_replace_label, replaceExisting ? on : off));
+        if (btnDictationReview != null) btnDictationReview.setText(I18n.get(context, R.string.dictation_review_label, review ? on : off));
         if (btnDictationKorean != null) btnDictationKorean.setText(I18n.get(context, R.string.dictation_korean_label, korean ? on : off));
         if (btnDictationJapanese != null) btnDictationJapanese.setText(I18n.get(context, R.string.dictation_japanese_label, japanese ? on : off));
-        updateSpeedMethodButton();
     }
 
     private void adjustIntPref(String key, int def, int delta, int min, int max, String actionName) {
