@@ -164,6 +164,8 @@ public class AiSummaryOverlay {
     private String currentVideoId = "";
     private String currentTranscript = "";
     private String currentTrackLang = "";
+    private int videoGeneration = 0;
+    private boolean isDispatchingOverlayKey = false;
     private final ExecutorService fetcherExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Handler mHoldHandler = new Handler(Looper.getMainLooper());
@@ -386,6 +388,10 @@ public class AiSummaryOverlay {
 
     public boolean isShowing() {
         return isShowing;
+    }
+
+    public boolean isDispatchingOverlayKey() {
+        return isDispatchingOverlayKey;
     }
 
     private void bindViews(Context context) {
@@ -680,9 +686,9 @@ public class AiSummaryOverlay {
     }
 
     private void setupKeyListeners() {
-        if (overlayView == null) return;
-        overlayView.setFocusableInTouchMode(true);
-        overlayView.setOnKeyListener((v, keyCode, event) -> onKeyEvent(event));
+        // Key events are routed via ButtonMappingService.onKeyEvent and AiSummaryRootLayout.dispatchKeyEvent.
+        // Do not attach a root OnKeyListener on overlayView, as calling overlayView.dispatchKeyEvent() from onKeyEvent()
+        // would re-enter onKeyEvent() via OnKeyListener and cause a StackOverflowError.
     }
 
     private void startHoldRepeat(final int keyCode) {
@@ -777,6 +783,7 @@ public class AiSummaryOverlay {
 
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (action == KeyEvent.ACTION_DOWN) {
+                stopHoldRepeat();
                 mainHandler.removeCallbacks(mHoldOkVoiceRunnable);
                 isOkKeyDown = false;
                 isHoldOkVoiceActive = false;
@@ -858,7 +865,7 @@ public class AiSummaryOverlay {
         // Hold repeat for UP/DOWN keys
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
             if (action == KeyEvent.ACTION_DOWN) {
-                if (event.getRepeatCount() == 0) {
+                if (event.getRepeatCount() == 0 && !isSubtitlesDialogOpen()) {
                     startHoldRepeat(keyCode);
                 }
             } else if (action == KeyEvent.ACTION_UP) {
@@ -873,6 +880,13 @@ public class AiSummaryOverlay {
                 okClickCandidate = null;
             }
             View current = overlayView.findFocus();
+            if (current == null || !current.isShown() || current == overlayView) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                        || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    restoreDefaultFocus();
+                    return true;
+                }
+            }
 
             if (isSubtitlesDialogOpen()) {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -994,21 +1008,22 @@ public class AiSummaryOverlay {
                             return true;
                         }
                     }
-                    // In Chat Conversation: Jump down to Suggested Questions!
+                    // In Chat Conversation: Jump down to Suggested Questions if visible, otherwise consume cleanly!
                     else if (isViewInside(current, containerAiChips)) {
                         if (layoutSuggestedSection != null && layoutSuggestedSection.getVisibility() == View.VISIBLE && btnSuggested1 != null) {
                             btnSuggested1.requestFocus();
                             centerViewInScrollView(btnSuggested1);
-                            return true;
                         }
+                        return true;
                     }
                     else if (panelAiVisionOptions != null && isViewInside(current, panelAiVisionOptions)) {
                         if (current == btnVisionOptTranslate && btnVisionTargetLang != null) {
                             btnVisionTargetLang.requestFocus();
-                            return true;
                         }
+                        return true;
                     }
                 }
+                return true;
             }
 
             // DPAD_LEFT: Backward section progression (Suggested -> Chat -> Action Pills -> Header)
@@ -1082,8 +1097,8 @@ public class AiSummaryOverlay {
                     else if (panelAiVisionOptions != null && isViewInside(current, panelAiVisionOptions)) {
                         if (current == btnVisionTargetLang && btnVisionOptTranslate != null) {
                             btnVisionOptTranslate.requestFocus();
-                            return true;
                         }
+                        return true;
                     }
                     // In Suggested Questions: Jump backward to last chat card!
                     else if (isViewInside(current, containerSuggested)) {
@@ -1115,6 +1130,7 @@ public class AiSummaryOverlay {
                         }
                     }
                 }
+                return true;
             }
 
             // Vertical DPAD navigation between main containers
@@ -1142,8 +1158,8 @@ public class AiSummaryOverlay {
                         if (target != null) {
                             target.requestFocus();
                             centerViewInScrollView(target);
-                            return true;
                         }
+                        return true;
                     } else if (isViewInside(current, containerAiChips)) {
                         View next = current.focusSearch(View.FOCUS_DOWN);
                         if (next != null && next != current && isViewInside(next, scrollContent)) {
@@ -1158,8 +1174,10 @@ public class AiSummaryOverlay {
                                 return true;
                             }
                         }
+                        return true;
                     }
                 }
+                return true;
             } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 if (current != null) {
                     if (panelAiVisionOptions != null && isViewInside(current, panelAiVisionOptions)) {
@@ -1207,12 +1225,29 @@ public class AiSummaryOverlay {
                                 return true;
                             }
                         }
+                    } else if (isViewInside(current, headerBar)) {
+                        return true;
                     }
                 }
+                return true;
             }
         }
 
-        boolean handled = overlayView.dispatchKeyEvent(event);
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            return true;
+        }
+
+        if (isDispatchingOverlayKey) {
+            return false;
+        }
+        isDispatchingOverlayKey = true;
+        boolean handled;
+        try {
+            handled = overlayView.dispatchKeyEvent(event);
+        } finally {
+            isDispatchingOverlayKey = false;
+        }
         if (handled) return true;
 
         if (action == KeyEvent.ACTION_DOWN) {
@@ -1242,6 +1277,30 @@ public class AiSummaryOverlay {
         }
 
         return true;
+    }
+
+    private void restoreDefaultFocus() {
+        if (overlayView == null) return;
+        if (isSubtitlesDialogOpen()) {
+            View first = findFirstFocusable(containerSubtitleTracks);
+            if (first != null) {
+                first.requestFocus();
+            } else if (btnSubtitlesClose != null) {
+                btnSubtitlesClose.requestFocus();
+            }
+            return;
+        }
+        if (panelAiVisionOptions != null && panelAiVisionOptions.getVisibility() == View.VISIBLE) {
+            if (btnVisionOptTranslate != null) {
+                btnVisionOptTranslate.requestFocus();
+                return;
+            }
+        }
+        View target = btnPillSummary != null ? btnPillSummary
+                : (btnPillVisionScan != null ? btnPillVisionScan : btnAiMic);
+        if (target != null) {
+            target.requestFocus();
+        }
     }
 
     private boolean isViewInside(View child, View parent) {
@@ -1616,10 +1675,11 @@ public class AiSummaryOverlay {
             scrollContent.post(() -> centerViewInScrollView(thinkingCard));
         }
 
+        final int queryGen = videoGeneration;
         AiSummaryEngine.getInstance().askAiVision(context, screenshot, prompt, chatLanguage, new AiSummaryEngine.VisionCallback() {
             @Override
             public void onSuccess(AiSummaryEngine.VisionResult result) {
-                if (!isShowing) return;
+                if (!isShowing || queryGen != videoGeneration) return;
 
                 if (currentThinkingView != null && containerAiChips != null) {
                     containerAiChips.removeView(currentThinkingView);
@@ -1649,7 +1709,7 @@ public class AiSummaryOverlay {
 
             @Override
             public void onError(String errorMessage) {
-                if (!isShowing) return;
+                if (!isShowing || queryGen != videoGeneration) return;
 
                 if (currentThinkingView != null && containerAiChips != null) {
                     containerAiChips.removeView(currentThinkingView);
@@ -1963,9 +2023,29 @@ public class AiSummaryOverlay {
         scrollContent.post(() -> centerViewInScrollView(row));
     }
 
+    public void onVideoTitleResolved(String videoId, String realTitle) {
+        if (videoId == null || realTitle == null || realTitle.trim().isEmpty()) return;
+        mainHandler.post(() -> {
+            if (!isShowing || overlayView == null) return;
+            if (isValidVideoId(currentVideoId) && currentVideoId.equalsIgnoreCase(videoId.trim())) {
+                String trimmed = realTitle.trim();
+                if (!trimmed.equals(currentVideoTitle)) {
+                    currentVideoTitle = trimmed;
+                    lastVideoTitle = trimmed;
+                    if (textVideoTitle != null) {
+                        textVideoTitle.setText("📺 " + currentVideoTitle);
+                    }
+                    if (!recordedTurns.isEmpty()) {
+                        saveConversationToPrefs(overlayView.getContext());
+                    }
+                }
+            }
+        });
+    }
+
     public void onVideoChanged(String newTitle, String newMediaId) {
         mainHandler.post(() -> {
-            if (newTitle == null || newTitle.trim().isEmpty()) return;
+            if ((newTitle == null || newTitle.trim().isEmpty()) && !isValidVideoId(newMediaId)) return;
             if (isShowing) {
                 if (!isSameVideo(newTitle, newMediaId, currentVideoTitle, currentVideoId)) {
                     Log.d(TAG, "onVideoChanged event: video switched to '" + newTitle + "' [id: " + newMediaId + "]");
@@ -1999,6 +2079,16 @@ public class AiSummaryOverlay {
 
     private String resolveCurrentTitle(Context context) {
         MediaNotificationListener.LiveVideoInfo info = MediaNotificationListener.getLiveVideoInfo(context);
+        String mediaId = info != null && info.mediaId != null ? MediaNotificationListener.extractCleanVideoId(info.mediaId) : null;
+        if (mediaId == null) {
+            mediaId = MediaNotificationListener.extractCleanVideoId(MediaNotificationListener.activeMediaId);
+        }
+        if (isValidVideoId(mediaId)) {
+            String cachedReal = YouTubeCaptionFetcher.getCachedVideoTitle(mediaId);
+            if (cachedReal != null && !cachedReal.trim().isEmpty()) {
+                return cachedReal.trim();
+            }
+        }
         String title = info != null ? info.title : "";
         if (title == null || title.trim().isEmpty()) {
             title = MediaNotificationListener.activeTitle;
@@ -2045,15 +2135,45 @@ public class AiSummaryOverlay {
     }
 
     private boolean isSameVideo(String newTitle, String newVideoId, String oldTitle, String oldVideoId) {
-        // 1. Video ID match (most reliable)
-        if (isValidVideoId(newVideoId) && isValidVideoId(oldVideoId)) {
-            if (newVideoId.equalsIgnoreCase(oldVideoId)) {
-                return true;
+        boolean newHasId = isValidVideoId(newVideoId);
+        boolean oldHasId = isValidVideoId(oldVideoId);
+
+        // 1. Video ID match (most reliable — if both IDs exist and differ, it is definitely a different video)
+        if (newHasId && oldHasId) {
+            if (!newVideoId.equalsIgnoreCase(oldVideoId)) {
+                return false;
+            }
+            if (!YouTubeCaptionFetcher.isGenericPlaceholderTitle(newTitle)
+                    && !YouTubeCaptionFetcher.isGenericPlaceholderTitle(oldTitle)) {
+                String normNew = normalizeTitle(newTitle);
+                String normOld = normalizeTitle(oldTitle);
+                if (!normNew.isEmpty() && !normOld.isEmpty()
+                        && !normNew.equals(normOld)
+                        && !normNew.contains(normOld)
+                        && !normOld.contains(normNew)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // If one has a valid videoId and the other has a generic placeholder title (like "OK"), never merge them
+        if (newHasId != oldHasId) {
+            if (YouTubeCaptionFetcher.isGenericPlaceholderTitle(newTitle)
+                    || YouTubeCaptionFetcher.isGenericPlaceholderTitle(oldTitle)) {
+                return false;
             }
         }
 
-        // 2. Title matching
+        // 2. Title matching (ignore generic placeholder titles like "OK" so distinct videos never collide)
         if (newTitle != null && oldTitle != null && !newTitle.trim().isEmpty() && !oldTitle.trim().isEmpty()) {
+            boolean newGeneric = YouTubeCaptionFetcher.isGenericPlaceholderTitle(newTitle);
+            boolean oldGeneric = YouTubeCaptionFetcher.isGenericPlaceholderTitle(oldTitle);
+            if (newGeneric || oldGeneric) {
+                return !newHasId && !oldHasId
+                        && "Video actual en pantalla".equalsIgnoreCase(newTitle.trim())
+                        && "Video actual en pantalla".equalsIgnoreCase(oldTitle.trim());
+            }
             if (newTitle.equalsIgnoreCase(oldTitle)) {
                 return true;
             }
@@ -2062,8 +2182,10 @@ public class AiSummaryOverlay {
             if (!normNew.isEmpty() && normNew.equals(normOld)) {
                 return true;
             }
-            if (normNew.length() >= 6 && normOld.length() >= 6) {
-                if (normNew.contains(normOld) || normOld.contains(normNew)) {
+            if (normNew.length() >= 15 && normOld.length() >= 15) {
+                int minLen = Math.min(normNew.length(), normOld.length());
+                int maxLen = Math.max(normNew.length(), normOld.length());
+                if (minLen * 10 >= maxLen * 7 && (normNew.contains(normOld) || normOld.contains(normNew))) {
                     return true;
                 }
             }
@@ -2093,7 +2215,10 @@ public class AiSummaryOverlay {
     }
 
     private void resetConversation(Context context) {
+        videoGeneration++;
+        stopHoldRepeat();
         stopVoiceInput();
+        currentThinkingView = null;
         conversationHistory.clear();
         recordedTurns.clear();
         lastSuggestedQuestions.clear();
@@ -2107,6 +2232,10 @@ public class AiSummaryOverlay {
         String defaultLang = detectLanguage(currentTrackLang, currentTranscript, currentVideoTitle);
         setChatLanguage(defaultLang);
         saveConversationToPrefs(context);
+        restoreDefaultFocus();
+        if (scrollContent != null) {
+            scrollContent.smoothScrollTo(0, 0);
+        }
         boolean isEn = "en".equalsIgnoreCase(uiLanguage);
         Toast.makeText(context, isEn ? "🔄 Conversation reset" : "🔄 Conversación reiniciada", Toast.LENGTH_SHORT).show();
     }
@@ -2336,6 +2465,13 @@ public class AiSummaryOverlay {
             if (isValidVideoId(lastVideoId) && !isValidVideoId(currentVideoId)) {
                 currentVideoId = lastVideoId;
             }
+            if (!YouTubeCaptionFetcher.isGenericPlaceholderTitle(detectedTitle)) {
+                lastVideoTitle = detectedTitle;
+                currentVideoTitle = detectedTitle;
+            } else if (!YouTubeCaptionFetcher.isGenericPlaceholderTitle(lastVideoTitle)) {
+                currentVideoTitle = lastVideoTitle;
+                if (textVideoTitle != null) textVideoTitle.setText("📺 " + currentVideoTitle);
+            }
             if (isValidVideoId(currentVideoId) && availableSubtitleTracks.isEmpty()) {
                 List<YouTubeCaptionFetcher.CaptionTrackMeta> cachedTracks = YouTubeCaptionFetcher.getCachedAvailableTracks(currentVideoId);
                 if (cachedTracks != null) {
@@ -2347,16 +2483,63 @@ public class AiSummaryOverlay {
             restoreSavedConversation(context);
             if (btnAiReset != null) btnAiReset.setVisibility(View.VISIBLE);
             textStatus.setText("✨ " + providerName + " • Conversación reanudada (" + (conversationHistory.size() / 2) + " respuestas)");
+            if (currentTranscript.isEmpty() && isValidVideoId(currentVideoId)) {
+                final int resumeGen = videoGeneration;
+                final String resumeVideoId = currentVideoId;
+                fetcherExecutor.execute(() -> {
+                    String realTitle = YouTubeCaptionFetcher.isGenericPlaceholderTitle(currentVideoTitle)
+                            ? YouTubeCaptionFetcher.resolveVideoTitleById(resumeVideoId)
+                            : null;
+                    List<YouTubeCaptionFetcher.CaptionTrackMeta> tracks = YouTubeCaptionFetcher.fetchAvailableTracks(resumeVideoId);
+                    VotTrack track = YouTubeCaptionFetcher.fetchTrack(resumeVideoId, "original");
+                    StringBuilder sb = new StringBuilder();
+                    String tLang = "";
+                    if (track != null && track.cues != null) {
+                        for (VotCue cue : track.cues) {
+                            if (cue.originalText != null && !cue.originalText.trim().isEmpty()) {
+                                sb.append(cue.originalText.trim()).append(" ");
+                            }
+                        }
+                        if (track.languageCode != null) tLang = track.languageCode;
+                    }
+                    final String loadedTranscript = sb.toString().trim();
+                    final String loadedLang = tLang;
+                    final String resolvedTitle = (realTitle != null && !realTitle.isEmpty()) ? realTitle : YouTubeCaptionFetcher.getCachedVideoTitle(resumeVideoId);
+                    mainHandler.post(() -> {
+                        if (!isShowing || resumeGen != videoGeneration) return;
+                        if (!loadedTranscript.isEmpty()) {
+                            currentTranscript = loadedTranscript;
+                            lastTranscript = loadedTranscript;
+                            currentTrackLang = loadedLang;
+                        }
+                        if (tracks != null && !tracks.isEmpty() && availableSubtitleTracks.isEmpty()) {
+                            availableSubtitleTracks.addAll(tracks);
+                            updateSubtitleBadges();
+                        }
+                        if (resolvedTitle != null && !resolvedTitle.isEmpty() && YouTubeCaptionFetcher.isGenericPlaceholderTitle(currentVideoTitle)) {
+                            currentVideoTitle = resolvedTitle;
+                            lastVideoTitle = resolvedTitle;
+                            if (textVideoTitle != null) textVideoTitle.setText("📺 " + currentVideoTitle);
+                            saveConversationToPrefs(context);
+                        }
+                    });
+                });
+            }
             return;
         }
 
         // Different video: clean slate
+        final int gen = ++videoGeneration;
         Log.d(TAG, "New video detected (" + detectedTitle + " [id: " + detectedId + "]): resetting previous AI conversation history");
+        stopHoldRepeat();
+        stopVoiceInput();
+        currentThinkingView = null;
         hideLensOverlay();
         lastVideoTitle = detectedTitle;
         lastVideoId = detectedId;
         lastTranscript = "";
         currentTranscript = "";
+        currentTrackLang = "";
         availableSubtitleTracks.clear();
         selectedSubtitleTrack = null;
         updateSubtitleBadges();
@@ -2364,6 +2547,9 @@ public class AiSummaryOverlay {
         recordedTurns.clear();
         lastSuggestedQuestions.clear();
         askedQuestionsSet.clear();
+        if (containerAiChips != null) containerAiChips.removeAllViews();
+        if (textAiWelcome != null) textAiWelcome.setVisibility(View.VISIBLE);
+        if (layoutSuggestedSection != null) layoutSuggestedSection.setVisibility(View.GONE);
         if (btnAiReset != null) btnAiReset.setVisibility(View.GONE);
         saveConversationToPrefs(context);
 
@@ -2376,10 +2562,13 @@ public class AiSummaryOverlay {
             String trackLang = "";
             YouTubeCaptionFetcher.CaptionTrackMeta chosenMeta = null;
             List<YouTubeCaptionFetcher.CaptionTrackMeta> tracks = new ArrayList<>();
+            String resolvedTitle = null;
+            String videoId = currentVideoId;
             try {
-                // First check if VotManager already has a track for this video
+                // First check if VotManager already has a track matching THIS video
                 VotTrack cachedTrack = com.nitsutech.omnitv.vot.VotManager.getInstance(context).getCurrentTrack();
-                if (cachedTrack != null && cachedTrack.cues != null && !cachedTrack.cues.isEmpty()) {
+                if (cachedTrack != null && cachedTrack.cues != null && !cachedTrack.cues.isEmpty()
+                        && isValidVideoId(currentVideoId) && currentVideoId.equalsIgnoreCase(cachedTrack.videoId)) {
                     StringBuilder sb = new StringBuilder();
                     for (VotCue cue : cachedTrack.cues) {
                         if (cue.originalText != null && !cue.originalText.trim().isEmpty()) {
@@ -2390,23 +2579,18 @@ public class AiSummaryOverlay {
                     if (cachedTrack.languageCode != null) {
                         trackLang = cachedTrack.languageCode;
                     }
-                    if (isValidVideoId(cachedTrack.videoId)) {
-                        currentVideoId = cachedTrack.videoId;
-                        lastVideoId = cachedTrack.videoId;
-                    }
                 }
 
-                String videoId = currentVideoId;
-                if (!isValidVideoId(videoId)) {
+                if (!isValidVideoId(videoId) && !YouTubeCaptionFetcher.isGenericPlaceholderTitle(currentVideoTitle)) {
                     videoId = YouTubeCaptionFetcher.resolveVideoId(currentVideoTitle);
-                    if (videoId != null && !videoId.trim().isEmpty()) {
-                        currentVideoId = videoId;
-                        lastVideoId = videoId;
-                    }
                 }
 
                 if (isValidVideoId(videoId)) {
                     tracks = YouTubeCaptionFetcher.fetchAvailableTracks(videoId);
+                    resolvedTitle = YouTubeCaptionFetcher.getCachedVideoTitle(videoId);
+                    if ((resolvedTitle == null || resolvedTitle.isEmpty()) && YouTubeCaptionFetcher.isGenericPlaceholderTitle(currentVideoTitle)) {
+                        resolvedTitle = YouTubeCaptionFetcher.resolveVideoTitleById(videoId);
+                    }
                 }
 
                 // Default: fetch the subtitles corresponding to the original audio!
@@ -2463,9 +2647,24 @@ public class AiSummaryOverlay {
             final String finalTrackLang = trackLang;
             final YouTubeCaptionFetcher.CaptionTrackMeta finalMeta = chosenMeta;
             final List<YouTubeCaptionFetcher.CaptionTrackMeta> finalTracks = tracks;
+            final String finalResolvedVideoId = videoId;
+            final String finalResolvedTitle = resolvedTitle;
             mainHandler.post(() -> {
-                if (!isShowing) return;
+                if (!isShowing || gen != videoGeneration) return;
                 setTranscriptButtonsLoading(false);
+                if (isValidVideoId(finalResolvedVideoId)) {
+                    currentVideoId = finalResolvedVideoId;
+                    lastVideoId = finalResolvedVideoId;
+                }
+                if (finalResolvedTitle != null && !finalResolvedTitle.trim().isEmpty()
+                        && (YouTubeCaptionFetcher.isGenericPlaceholderTitle(currentVideoTitle)
+                        || "Video actual en pantalla".equals(currentVideoTitle))) {
+                    currentVideoTitle = finalResolvedTitle.trim();
+                    lastVideoTitle = currentVideoTitle;
+                    if (textVideoTitle != null) {
+                        textVideoTitle.setText("📺 " + currentVideoTitle);
+                    }
+                }
                 currentTranscript = finalTranscript;
                 lastTranscript = finalTranscript;
                 currentTrackLang = finalTrackLang;
@@ -2626,11 +2825,12 @@ public class AiSummaryOverlay {
             scrollContent.post(() -> centerViewInScrollView(thinkingCard));
         }
 
+        final int queryGen = videoGeneration;
         AiSummaryEngine.getInstance().queryAi(context, currentVideoTitle, currentTranscript,
                 new ArrayList<>(conversationHistory), cleanQuestion, chatLanguage, new AiSummaryEngine.AiCallback() {
                     @Override
                     public void onSuccess(String rawAnswer, List<AiSummaryEngine.AiPointItem> items, List<String> suggestedQuestions) {
-                        if (!isShowing) return;
+                        if (!isShowing || queryGen != videoGeneration) return;
 
                         if (currentThinkingView != null && containerAiChips != null) {
                             containerAiChips.removeView(currentThinkingView);
@@ -2652,7 +2852,7 @@ public class AiSummaryOverlay {
 
                     @Override
                     public void onError(String errorMessage) {
-                        if (!isShowing) return;
+                        if (!isShowing || queryGen != videoGeneration) return;
 
                         if (currentThinkingView != null && containerAiChips != null) {
                             containerAiChips.removeView(currentThinkingView);

@@ -22,7 +22,7 @@ public class AiSummaryRootLayout extends FrameLayout {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (inDispatch) {
+        if (inDispatch || AiSummaryOverlay.getInstance().isDispatchingOverlayKey()) {
             return super.dispatchKeyEvent(event);
         }
         inDispatch = true;

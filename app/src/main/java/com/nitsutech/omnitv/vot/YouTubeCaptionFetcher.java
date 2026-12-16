@@ -32,6 +32,7 @@ public class YouTubeCaptionFetcher {
     private static final String SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?key=" + getInnerTubeKey();
 
     private static final Map<String, String> queryToVideoIdCache = new HashMap<>();
+    private static final Map<String, String> videoIdToTitleCache = new HashMap<>();
     private static final Map<String, VotTrack> trackCache = new HashMap<>();
     private static final Map<String, List<CaptionTrackMeta>> availableTracksCache = new HashMap<>();
 
@@ -65,9 +66,68 @@ public class YouTubeCaptionFetcher {
         }
     }
 
+    public static String getCachedVideoTitle(String videoId) {
+        if (videoId == null || videoId.trim().isEmpty()) return null;
+        synchronized (videoIdToTitleCache) {
+            return videoIdToTitleCache.get(videoId.trim());
+        }
+    }
+
+    public static void cacheVideoTitle(String videoId, String title) {
+        if (videoId == null || !videoId.trim().matches("^[a-zA-Z0-9_-]{11}$")) return;
+        if (title == null || title.trim().isEmpty() || isGenericPlaceholderTitle(title)) return;
+        synchronized (videoIdToTitleCache) {
+            videoIdToTitleCache.put(videoId.trim(), title.trim());
+        }
+    }
+
+    public static boolean isGenericPlaceholderTitle(String title) {
+        if (title == null) return true;
+        String t = title.trim().toLowerCase(java.util.Locale.ROOT);
+        if (t.isEmpty() || t.length() <= 2) return true;
+        return "ok".equals(t)
+                || "null".equals(t)
+                || "unknown".equals(t)
+                || "youtube".equals(t)
+                || "smarttube".equals(t)
+                || "video".equals(t)
+                || "video actual en pantalla".equals(t);
+    }
+
+    public static String resolveVideoTitleById(String videoId) {
+        if (videoId == null) return null;
+        String cleanId = videoId.trim();
+        if (!cleanId.matches("^[a-zA-Z0-9_-]{11}$")) return null;
+        String cached = getCachedVideoTitle(cleanId);
+        if (cached != null && !cached.isEmpty()) return cached;
+
+        try {
+            String oembedUrl = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=" + cleanId + "&format=json";
+            String oembedResp = getHttp(oembedUrl);
+            if (oembedResp != null && !oembedResp.isEmpty()) {
+                JSONObject o = new JSONObject(oembedResp);
+                String t = o.optString("title", "").trim();
+                if (!t.isEmpty()) {
+                    synchronized (videoIdToTitleCache) {
+                        videoIdToTitleCache.put(cleanId, t);
+                    }
+                    Log.d(TAG, "Resolved oEmbed title for " + cleanId + ": " + t);
+                    return t;
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "oEmbed title lookup failed for " + cleanId, e);
+        }
+
+        // Fallback to InnerTube /player (which also populates videoIdToTitleCache)
+        fetchAvailableTracks(cleanId);
+        return getCachedVideoTitle(cleanId);
+    }
+
     public static String getCachedVideoId(String query) {
         if (query == null || query.trim().isEmpty()) return null;
         String clean = query.trim();
+        if (isGenericPlaceholderTitle(clean)) return null;
         synchronized (queryToVideoIdCache) {
             if (queryToVideoIdCache.containsKey(clean)) {
                 return queryToVideoIdCache.get(clean);
@@ -75,6 +135,7 @@ public class YouTubeCaptionFetcher {
             String stripped = clean.replaceAll("[•·].*$", "")
                                    .replaceAll("[\\‘\\’\\\"\\'\\(\\)\\[\\]\\{\\}\\—\\–\\-]", " ")
                                    .replaceAll("\\s+", " ").trim();
+            if (isGenericPlaceholderTitle(stripped)) return null;
             return queryToVideoIdCache.get(stripped);
         }
     }
@@ -84,6 +145,10 @@ public class YouTubeCaptionFetcher {
         query = query.trim();
         if (query.matches("^[a-zA-Z0-9_-]{11}$")) {
             return query;
+        }
+        if (isGenericPlaceholderTitle(query)) {
+            Log.d(TAG, "Skipping resolveVideoId for generic placeholder query: " + query);
+            return null;
         }
         synchronized (queryToVideoIdCache) {
             if (queryToVideoIdCache.containsKey(query)) {
@@ -95,6 +160,9 @@ public class YouTubeCaptionFetcher {
                                  .replaceAll("[\\‘\\’\\\"\\'\\(\\)\\[\\]\\{\\}\\—\\–\\-]", " ")
                                  .replaceAll("\\s+", " ").trim();
         if (cleanQuery.isEmpty()) cleanQuery = query;
+        if (isGenericPlaceholderTitle(cleanQuery)) {
+            return null;
+        }
 
         try {
             JSONObject body = new JSONObject();
@@ -128,17 +196,27 @@ public class YouTubeCaptionFetcher {
     }
 
     public static void fetchVideoFpsAsync(final String title, final String artist) {
-        if (title == null || title.trim().isEmpty()) return;
+        fetchVideoFpsAsync(title, artist, null);
+    }
+
+    public static void fetchVideoFpsAsync(final String title, final String artist, final String mediaId) {
+        if ((title == null || title.trim().isEmpty()) && (mediaId == null || mediaId.trim().isEmpty())) return;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    String cleanTitle = title.replaceAll("[\\‘\\’\\\"\\'\\(\\)\\[\\]\\{\\}\\—\\–\\-]", " ").trim();
-                    String cleanArtist = artist != null ? artist.replaceAll("[•·].*$", "").replaceAll("[\\‘\\’\\\"\\'\\(\\)\\[\\]\\{\\}\\—\\–\\-]", " ").trim() : "";
-                    String query = (cleanTitle + " " + cleanArtist).trim();
-                    String videoId = resolveVideoId(query);
-                    if (videoId == null && !cleanTitle.isEmpty()) {
-                        videoId = resolveVideoId(cleanTitle);
+                    String videoId = null;
+                    if (mediaId != null && mediaId.trim().matches("^[a-zA-Z0-9_-]{11}$")) {
+                        videoId = mediaId.trim();
+                    }
+                    if (videoId == null && title != null && !isGenericPlaceholderTitle(title)) {
+                        String cleanTitle = title.replaceAll("[\\‘\\’\\\"\\'\\(\\)\\[\\]\\{\\}\\—\\–\\-]", " ").trim();
+                        String cleanArtist = artist != null ? artist.replaceAll("[•·].*$", "").replaceAll("[\\‘\\’\\\"\\'\\(\\)\\[\\]\\{\\}\\—\\–\\-]", " ").trim() : "";
+                        String query = (cleanTitle + " " + cleanArtist).trim();
+                        videoId = resolveVideoId(query);
+                        if (videoId == null && !cleanTitle.isEmpty()) {
+                            videoId = resolveVideoId(cleanTitle);
+                        }
                     }
                     if (videoId != null) {
                         fetchAvailableTracks(videoId);
@@ -173,6 +251,18 @@ public class YouTubeCaptionFetcher {
             if (response == null) return tracks;
 
             JSONObject root = new JSONObject(response);
+
+            // Cache real video title from InnerTube videoDetails
+            JSONObject videoDetails = root.optJSONObject("videoDetails");
+            if (videoDetails != null) {
+                String realTitle = videoDetails.optString("title", "").trim();
+                if (!realTitle.isEmpty()) {
+                    synchronized (videoIdToTitleCache) {
+                        videoIdToTitleCache.put(videoId, realTitle);
+                    }
+                    Log.d(TAG, "Cached real title from InnerTube for " + videoId + ": " + realTitle);
+                }
+            }
 
             // Detect real video stream FPS
             JSONObject streamingData = root.optJSONObject("streamingData");

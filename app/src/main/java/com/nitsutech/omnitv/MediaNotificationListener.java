@@ -81,13 +81,26 @@ public class MediaNotificationListener extends NotificationListenerService {
             // Check current metadata
             MediaMetadata curMeta = controller.getMetadata();
             if (curMeta != null) {
-                String title = extractTitleFromMetadata(curMeta);
-                if (title != null && !title.trim().isEmpty()) {
-                    activeTitle = title.trim();
+                String rawTitle = extractTitleFromMetadata(curMeta);
+                String mediaId = extractMediaIdFromMetadata(curMeta);
+                String cleanId = extractCleanVideoId(mediaId);
+                String resolvedTitle = rawTitle;
+                if (cleanId != null) {
+                    String cachedTitle = com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.getCachedVideoTitle(cleanId);
+                    if (cachedTitle != null && !cachedTitle.isEmpty()) {
+                        resolvedTitle = cachedTitle;
+                    } else if (com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.isGenericPlaceholderTitle(rawTitle)) {
+                        resolveTitleInBackground(pkg, cleanId, curMeta);
+                    }
+                }
+                if (resolvedTitle != null && !resolvedTitle.trim().isEmpty()) {
+                    if (!resolvedTitle.trim().equals(activeTitle) && (mediaId == null || mediaId.trim().isEmpty())) {
+                        activeMediaId = "";
+                    }
+                    activeTitle = resolvedTitle.trim();
                 }
                 String artist = extractArtistFromMetadata(curMeta);
                 long duration = curMeta.getLong(MediaMetadata.METADATA_KEY_DURATION);
-                String mediaId = extractMediaIdFromMetadata(curMeta);
                 if (mediaId != null && !mediaId.trim().isEmpty()) {
                     activeMediaId = mediaId.trim();
                 }
@@ -113,18 +126,32 @@ public class MediaNotificationListener extends NotificationListenerService {
                 @Override
                 public void onMetadataChanged(MediaMetadata metadata) {
                     if (metadata != null) {
-                        String title = extractTitleFromMetadata(metadata);
-                        if (title != null && !title.trim().isEmpty()) {
-                            activeTitle = title.trim();
+                        String rawTitle = extractTitleFromMetadata(metadata);
+                        String mediaId = extractMediaIdFromMetadata(metadata);
+                        String cleanId = extractCleanVideoId(mediaId);
+                        String prevTitle = activeTitle;
+                        String prevMediaId = activeMediaId;
+                        String resolvedTitle = rawTitle;
+                        if (cleanId != null) {
+                            String cachedTitle = com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.getCachedVideoTitle(cleanId);
+                            if (cachedTitle != null && !cachedTitle.isEmpty()) {
+                                resolvedTitle = cachedTitle;
+                            } else if (com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.isGenericPlaceholderTitle(rawTitle)) {
+                                resolveTitleInBackground(pkg, cleanId, metadata);
+                            }
+                        }
+                        if (resolvedTitle != null && !resolvedTitle.trim().isEmpty()) {
+                            activeTitle = resolvedTitle.trim();
                         }
                         String artist = extractArtistFromMetadata(metadata);
                         long duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
-                        String mediaId = extractMediaIdFromMetadata(metadata);
                         if (mediaId != null && !mediaId.trim().isEmpty()) {
                             activeMediaId = mediaId.trim();
+                        } else if (resolvedTitle != null && !resolvedTitle.trim().equals(prevTitle)) {
+                            activeMediaId = "";
                         }
                         Log.d(TAG, "MediaController metadataChanged [" + pkg + "]: title='" + activeTitle + "', artist='" + artist + "', dur=" + duration + ", mediaId=" + activeMediaId);
-                        
+
                         ButtonMappingService svc = ButtonMappingService.instance;
                         if (svc != null) {
                             svc.onStreamingVideoChanged(pkg, activeTitle, artist, duration, activeMediaId);
@@ -604,28 +631,68 @@ public class MediaNotificationListener extends NotificationListenerService {
         return null;
     }
 
+    private static void resolveTitleInBackground(final String pkg, final String cleanVideoId, final MediaMetadata meta) {
+        if (cleanVideoId == null || cleanVideoId.isEmpty()) return;
+        final String artist = extractArtistFromMetadata(meta);
+        final long duration = meta != null ? meta.getLong(MediaMetadata.METADATA_KEY_DURATION) : 0;
+        new Thread(() -> {
+            String realTitle = com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.resolveVideoTitleById(cleanVideoId);
+            if (realTitle != null && !realTitle.isEmpty()) {
+                if (cleanVideoId.equalsIgnoreCase(extractCleanVideoId(activeMediaId))) {
+                    activeTitle = realTitle;
+                }
+                ButtonMappingService svc = ButtonMappingService.instance;
+                if (svc != null) {
+                    svc.onStreamingVideoChanged(pkg, realTitle, artist, duration, cleanVideoId);
+                }
+                try {
+                    com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().onVideoTitleResolved(cleanVideoId, realTitle);
+                } catch (Exception ignored) {}
+            }
+        }).start();
+    }
+
     public static String extractTitleFromMetadata(MediaMetadata meta) {
         if (meta == null) return null;
-        String t = meta.getString(MediaMetadata.METADATA_KEY_TITLE);
-        if (t != null && !t.trim().isEmpty()) return t.trim();
-        t = meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
-        if (t != null && !t.trim().isEmpty()) return t.trim();
+        String fallback = null;
+        String[] keys = {
+                MediaMetadata.METADATA_KEY_DISPLAY_TITLE,
+                MediaMetadata.METADATA_KEY_TITLE,
+                MediaMetadata.METADATA_KEY_ALBUM
+        };
+        for (String key : keys) {
+            String val = meta.getString(key);
+            if (val != null && !val.trim().isEmpty()) {
+                String trimmed = val.trim();
+                if (!com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.isGenericPlaceholderTitle(trimmed)) {
+                    return trimmed;
+                }
+                if (fallback == null) fallback = trimmed;
+            }
+        }
         if (meta.getDescription() != null) {
             CharSequence cs = meta.getDescription().getTitle();
             if (cs != null && !cs.toString().trim().isEmpty()) {
-                return cs.toString().trim();
+                String trimmed = cs.toString().trim();
+                if (!com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.isGenericPlaceholderTitle(trimmed)) {
+                    return trimmed;
+                }
+                if (fallback == null) fallback = trimmed;
             }
             cs = meta.getDescription().getDescription();
             if (cs != null && !cs.toString().trim().isEmpty()) {
                 String s = cs.toString().trim();
                 int commaIdx = s.indexOf(",");
                 if (commaIdx > 2) {
-                    return s.substring(0, commaIdx).trim();
+                    s = s.substring(0, commaIdx).trim();
                 }
-                return s;
+                if (!com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.isGenericPlaceholderTitle(s)) {
+                    return s;
+                }
+                if (fallback == null) fallback = s;
             }
         }
-        return null;
+        return fallback;
     }
 
     public static String extractArtistFromMetadata(MediaMetadata meta) {
@@ -677,12 +744,19 @@ public class MediaNotificationListener extends NotificationListenerService {
                             String id = extractMediaIdFromMetadata(mm);
                             String a = extractArtistFromMetadata(mm);
                             if (t != null && !t.isEmpty()) {
+                                String cleanId = extractCleanVideoId(id);
+                                if (cleanId != null) {
+                                    String cachedTitle = com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.getCachedVideoTitle(cleanId);
+                                    if (cachedTitle != null && !cachedTitle.isEmpty()) {
+                                        t = cachedTitle;
+                                    }
+                                }
                                 info.title = t;
                                 info.mediaId = id != null ? id : "";
                                 info.artist = a != null ? a : "";
                                 info.pkg = pkg != null ? pkg : "";
                                 activeTitle = t;
-                                if (id != null && !id.isEmpty()) activeMediaId = id;
+                                activeMediaId = (id != null && !id.isEmpty()) ? id : "";
                                 if (isPlaying) break; // Priority on playing session
                             }
                         }

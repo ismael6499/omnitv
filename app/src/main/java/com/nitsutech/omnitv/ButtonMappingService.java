@@ -376,6 +376,7 @@ public class ButtonMappingService extends AccessibilityService {
         int clickCount = 0;
         long lastLongPressTime = 0;
         long lastLongPressUpTime = 0;
+        long lastDownUptimeMs = 0;
 
         final Runnable longPressRunnable = new Runnable() {
             @Override
@@ -466,15 +467,18 @@ public class ButtonMappingService extends AccessibilityService {
                 handler.postDelayed(overClickResetRunnable, 400);
                 return;
             }
-            if (!isPressed) {
-                isPressed = true;
-                isLongPressTriggered = false;
-                isComboConsumed = false;
-                SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
-                int durationMs = prefs.getInt("btn_" + name + "_long_duration_ms", defaultDurationMs);
-                Log.d(TAG, name + " DOWN, starting long-press timer with duration: " + durationMs);
-                handler.postDelayed(longPressRunnable, durationMs);
+            if (isPressed) {
+                // Previous ACTION_UP was dropped; reset stale state before handling fresh press
+                cancel();
             }
+            isPressed = true;
+            isLongPressTriggered = false;
+            isComboConsumed = false;
+            lastDownUptimeMs = SystemClock.uptimeMillis();
+            SharedPreferences prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE);
+            int durationMs = prefs.getInt("btn_" + name + "_long_duration_ms", defaultDurationMs);
+            Log.d(TAG, name + " DOWN, starting long-press timer with duration: " + durationMs);
+            handler.postDelayed(longPressRunnable, durationMs);
         }
 
         void onUp() {
@@ -531,6 +535,7 @@ public class ButtonMappingService extends AccessibilityService {
             isPressed = false;
             isLongPressTriggered = false;
             isComboConsumed = false;
+            lastDownUptimeMs = 0;
         }
     }
 
@@ -824,7 +829,7 @@ public class ButtonMappingService extends AccessibilityService {
             setDetectedVideoFps(fpsTitle);
             Log.d(TAG, "Detected " + detectedVideoFps + " FPS from video title: " + title);
         } else if (pkg != null && (pkg.contains("smarttube") || pkg.contains("youtube"))) {
-            com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.fetchVideoFpsAsync(title, artist);
+            com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.fetchVideoFpsAsync(title, artist, mediaId);
         }
         
         try {
@@ -2045,11 +2050,16 @@ public class ButtonMappingService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
+        resetButtonStateMachines();
     }
 
     @Override
     public void onDestroy() {
         instance = null;
+        resetButtonStateMachines();
+        try {
+            com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().hide();
+        } catch (Exception ignored) {}
         if (voiceDictationOverlay != null) voiceDictationOverlay.dismiss();
         voiceDictationOverlay = null;
         QuickMenuOverlay.getInstance().dismiss();
@@ -2148,21 +2158,18 @@ public class ButtonMappingService extends AccessibilityService {
     }
 
     private void resetButtonStateMachines() {
-        youtube190State.isPressed = false;
-        youtube190State.isLongPressTriggered = false;
-        youtube190State.isComboConsumed = false;
-        youtube189State.isPressed = false;
-        youtube189State.isLongPressTriggered = false;
-        youtube189State.isComboConsumed = false;
-        muteState.isPressed = false;
-        muteState.isLongPressTriggered = false;
-        muteState.isComboConsumed = false;
+        youtube190State.cancel();
+        youtube189State.cancel();
+        muteState.cancel();
         isInputPressed = false;
         isInputLongPressTriggered = false;
         isInputComboConsumed = false;
+        inputDownUptimeMs = 0;
+        activeComboSecondaryKeyCode = -1;
         pendingComboKey = null;
         pendingComboClickCount = 0;
         handler.removeCallbacks(comboTimeoutRunnable);
+        handler.removeCallbacks(inputLongPressRunnable);
     }
 
     private void pauseMediaAndBlackScreen() {
@@ -4664,6 +4671,8 @@ public class ButtonMappingService extends AccessibilityService {
     }
 
     private static final int COMBO_DOUBLE_CLICK_TIMEOUT_MS = 450;
+    private static final long STUCK_KEY_TIMEOUT_MS = 4000L;
+    private long inputDownUptimeMs = 0;
 
     private int getDefaultComboAction(String comboKey) {
         if ("combo_mute_ok".equals(comboKey)) return 23;
@@ -4789,6 +4798,27 @@ public class ButtonMappingService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
+        boolean result = handleKeyEventInternal(event);
+        if (event != null && event.getAction() == KeyEvent.ACTION_UP) {
+            int keyCode = event.getKeyCode();
+            if (isMuteKeyCode(keyCode) && muteState.isPressed) {
+                muteState.cancel();
+            } else if ((keyCode == KeyEvent.KEYCODE_BUTTON_3 || keyCode == 190) && youtube190State.isPressed) {
+                youtube190State.cancel();
+            } else if ((keyCode == KeyEvent.KEYCODE_BUTTON_2 || keyCode == 189) && youtube189State.isPressed) {
+                youtube189State.cancel();
+            } else if ((keyCode == KeyEvent.KEYCODE_TV_INPUT || keyCode == 178) && isInputPressed) {
+                handler.removeCallbacks(inputLongPressRunnable);
+                isInputPressed = false;
+                isInputLongPressTriggered = false;
+                isInputComboConsumed = false;
+                inputDownUptimeMs = 0;
+            }
+        }
+        return result;
+    }
+
+    private boolean handleKeyEventInternal(KeyEvent event) {
         int keyCode = event.getKeyCode();
         int action = event.getAction();
         if (isDismissingVoiceDictationKey && keyCode == KeyEvent.KEYCODE_BACK) {
@@ -4815,6 +4845,25 @@ public class ButtonMappingService extends AccessibilityService {
         }
         long now = SystemClock.uptimeMillis();
 
+        // Safety auto-reset if any button's ACTION_UP was dropped by Bluetooth/OS
+        if (muteState.isPressed && muteState.lastDownUptimeMs > 0 && (now - muteState.lastDownUptimeMs > STUCK_KEY_TIMEOUT_MS)) {
+            Log.w("OmniKey", "Auto-resetting stuck muteState after " + (now - muteState.lastDownUptimeMs) + "ms without UP");
+            muteState.cancel();
+        }
+        if (youtube190State.isPressed && youtube190State.lastDownUptimeMs > 0 && (now - youtube190State.lastDownUptimeMs > STUCK_KEY_TIMEOUT_MS)) {
+            youtube190State.cancel();
+        }
+        if (youtube189State.isPressed && youtube189State.lastDownUptimeMs > 0 && (now - youtube189State.lastDownUptimeMs > STUCK_KEY_TIMEOUT_MS)) {
+            youtube189State.cancel();
+        }
+        if (isInputPressed && inputDownUptimeMs > 0 && (now - inputDownUptimeMs > STUCK_KEY_TIMEOUT_MS)) {
+            isInputPressed = false;
+            isInputLongPressTriggered = false;
+            isInputComboConsumed = false;
+            inputDownUptimeMs = 0;
+            handler.removeCallbacks(inputLongPressRunnable);
+        }
+
         if (isMuteKeyCode(keyCode)) {
             if (action == KeyEvent.ACTION_DOWN) lastMuteDownTime = now;
             else if (action == KeyEvent.ACTION_UP) lastMuteUpTime = now;
@@ -4831,7 +4880,7 @@ public class ButtonMappingService extends AccessibilityService {
                 && !isScheduledSleepPromptActive && !isBlackScreenActive && !isDismissingBlackScreenKey
                 && !isMindfulDelayActive && !isAutoSpeedBarClickActive
                 && pendingComboKey == null && activeComboSecondaryKeyCode == -1
-                && !muteState.isPressed && (now - lastMuteDownTime >= 500) && (now - lastMuteUpTime >= 400)
+                && !muteState.isPressed && (now - lastMuteDownTime >= 500) && (now - lastMuteUpTime >= 150)
                 && !QuickMenuOverlay.getInstance().isShowing() && !isDismissingQuickMenuKey
                 && !com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().isShowing() && !isDismissingAiSummaryKey
                 && !com.nitsutech.omnitv.ai.AiSummaryOverlay.getInstance().isLensOverlayShowing()
@@ -4986,8 +5035,8 @@ public class ButtonMappingService extends AccessibilityService {
             boolean isMuteLongPressedRecently = (now - muteState.lastLongPressTime < 1000) || (now - muteState.lastLongPressUpTime < 600);
 
             boolean muteActive = !isMuteLongPressedRecently && ((muteState.isPressed && !muteState.isLongPressTriggered)
-                    || ((now - lastMuteDownTime < 500 || now - lastMuteUpTime < 400) && !muteState.isComboConsumed && !muteState.isLongPressTriggered));
-            boolean ytActive = youtube190State.isPressed || youtube189State.isPressed || ((now - lastYouTubeDownTime < 500 || now - lastYouTubeUpTime < 400) && !youtube190State.isComboConsumed && !youtube189State.isComboConsumed);
+                    || ((now - lastMuteDownTime < 500 || now - lastMuteUpTime < 150) && !muteState.isComboConsumed && !muteState.isLongPressTriggered && !muteState.isInOverClickState));
+            boolean ytActive = youtube190State.isPressed || youtube189State.isPressed || ((now - lastYouTubeDownTime < 500 || now - lastYouTubeUpTime < 150) && !youtube190State.isComboConsumed && !youtube189State.isComboConsumed);
 
             // Combo: MUTE + (OK / Right / Left / Up / Down)
             if (muteActive) {
@@ -5150,7 +5199,7 @@ public class ButtonMappingService extends AccessibilityService {
         // 2. Intercept Netflix button (KEYCODE_BUTTON_3 / 190) - Physically YouTube on user's remote
         if (keyCode == KeyEvent.KEYCODE_BUTTON_3 || keyCode == 190) {
             if (action == KeyEvent.ACTION_DOWN) {
-                youtube190State.onDown();
+                if (event.getRepeatCount() == 0) youtube190State.onDown();
                 return true;
             } else if (action == KeyEvent.ACTION_UP) {
                 youtube190State.onUp();
@@ -5161,7 +5210,7 @@ public class ButtonMappingService extends AccessibilityService {
         // 3. Intercept YouTube button (KEYCODE_BUTTON_2 / 189)
         if (keyCode == KeyEvent.KEYCODE_BUTTON_2 || keyCode == 189) {
             if (action == KeyEvent.ACTION_DOWN) {
-                youtube189State.onDown();
+                if (event.getRepeatCount() == 0) youtube189State.onDown();
                 return true;
             } else if (action == KeyEvent.ACTION_UP) {
                 youtube189State.onUp();
@@ -5172,7 +5221,7 @@ public class ButtonMappingService extends AccessibilityService {
         // 4. Mute keys: VOLUME_MUTE (164), MUTE (140), KEYCODE_MUTE (91)
         if (isMuteKeyCode(keyCode)) {
             if (action == KeyEvent.ACTION_DOWN) {
-                muteState.onDown();
+                if (event.getRepeatCount() == 0) muteState.onDown();
                 return true;
             } else if (action == KeyEvent.ACTION_UP) {
                 muteState.onUp();
@@ -5183,10 +5232,11 @@ public class ButtonMappingService extends AccessibilityService {
         // 5. Intercept TV Input button (KEYCODE_TV_INPUT / 178)
         if (keyCode == KeyEvent.KEYCODE_TV_INPUT || keyCode == 178) {
             if (action == KeyEvent.ACTION_DOWN) {
-                if (!isInputPressed) {
+                if (!isInputPressed && event.getRepeatCount() == 0) {
                     isInputPressed = true;
                     isInputLongPressTriggered = false;
                     isInputComboConsumed = false;
+                    inputDownUptimeMs = now;
                     Log.d(TAG, "Input button DOWN, starting timer...");
                     handler.postDelayed(inputLongPressRunnable, BLACK_SCREEN_LONG_PRESS_MS);
                 }
@@ -5194,6 +5244,7 @@ public class ButtonMappingService extends AccessibilityService {
             } else if (action == KeyEvent.ACTION_UP) {
                 Log.d(TAG, "Input button UP. Long press triggered? " + isInputLongPressTriggered);
                 handler.removeCallbacks(inputLongPressRunnable);
+                inputDownUptimeMs = 0;
 
                 if (isInputComboConsumed) {
                     Log.d(TAG, "Input button UP after combo consumed. Suppressed passthrough.");
@@ -5622,8 +5673,9 @@ public class ButtonMappingService extends AccessibilityService {
     };
 
     private void showFrameStepHud() {
-        if (lastSeenMediaTitle != null && !lastSeenMediaTitle.isEmpty()) {
-            com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.fetchVideoFpsAsync(lastSeenMediaTitle, null);
+        if ((lastSeenMediaTitle != null && !lastSeenMediaTitle.isEmpty())
+                || (MediaNotificationListener.activeMediaId != null && !MediaNotificationListener.activeMediaId.isEmpty())) {
+            com.nitsutech.omnitv.vot.YouTubeCaptionFetcher.fetchVideoFpsAsync(lastSeenMediaTitle, null, MediaNotificationListener.activeMediaId);
         }
         handler.post(new Runnable() {
             @Override
